@@ -323,7 +323,6 @@ jobs:
                 --source=deploy/gcp/chat_proxy \
                 --entry-point=chat_handler \
                 --trigger-http \
-                --allow-unauthenticated \
                 --service-account="${GCP_SA_EMAIL}" \
                 --update-env-vars="${ENV_VARS}" \
                 --memory=512Mi \
