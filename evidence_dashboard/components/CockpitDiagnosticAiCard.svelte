@@ -5,6 +5,7 @@
 
   export let summaryData = [];
   export let pageName = 'Executive Overview';
+  export let sidebar = false;
 
   let isOpen = false;
   let inputPrompt = '';
@@ -221,11 +222,17 @@
   }
 </script>
 
-<div class="relative w-full max-w-full md:w-[380px] font-sans">
+<div class={sidebar ? 'relative w-full h-full font-sans overflow-hidden box-border' : 'relative w-full max-w-full md:w-[380px] font-sans'}>
   <!-- Always-Visible Embedded Cockpit Diagnostic Card -->
-  <div class="bg-white rounded-xl shadow-sm border-t-4 border-[#B45309] px-3.5 py-2 min-h-[92px] flex flex-col justify-between text-[9px] transition-all max-w-full">
+  <div class={sidebar
+    ? 'bg-white rounded-xl shadow-sm border-t-4 border-[#0d9488] p-4 h-full w-full flex flex-col justify-between transition-all overflow-hidden box-border'
+    : 'bg-white rounded-xl shadow-sm border-t-4 border-[#B45309] px-3.5 py-2 min-h-[92px] flex flex-col justify-between text-[9px] transition-all max-w-full'}
+    style={sidebar ? 'container-type: inline-size; font-size: clamp(10.5px, 3cqi, 12.5px);' : ''}>
     <!-- Header Row -->
-    <div class="font-bold uppercase tracking-wider text-gray-500 text-[8px] flex items-center justify-between gap-1 w-full">
+    <div class={sidebar
+      ? 'font-bold uppercase tracking-wider text-gray-500 flex flex-wrap items-center justify-between gap-1 w-full'
+      : 'font-bold uppercase tracking-wider text-gray-500 text-[8px] flex flex-wrap items-center justify-between gap-1 w-full'}
+      style={sidebar ? 'font-size: clamp(9.5px, 2.6cqi, 11px);' : ''}>
       <div class="flex items-center gap-1.5 relative flex-nowrap shrink-0">
         <span class="text-gray-700 whitespace-nowrap">Diagnostic Copilot</span>
         <!-- Round AI Info Button -->
@@ -304,17 +311,26 @@
     </div>
 
     <!-- The 3 Cross-System Signals (Read directly from Evidence SQL store with 0 API cost) -->
-    <div class="flex flex-col gap-1 text-gray-600 leading-tight my-1">
+    {#if sidebar}
+      <div class="bg-slate-50 border border-slate-200 rounded-lg p-3 my-2 text-gray-600 leading-snug" style="font-size: clamp(10.5px, 3cqi, 12px);">
+        <strong class="text-gray-800">AI Insight:</strong> 3 cross-system operational signals active across accounts.
+      </div>
+    {/if}
+    <div class={sidebar ? 'flex flex-col gap-2.5 text-gray-600 leading-snug my-1 flex-1' : 'flex flex-col gap-1 text-gray-600 leading-tight my-1'}>
       <!-- Signal 1: Xero AR -->
-      <div class="flex items-center justify-between gap-1 group">
-        <div class="flex items-start gap-1 min-w-0">
+      <div class={sidebar ? 'flex items-center justify-between gap-2 p-2.5 rounded-lg border border-slate-200 bg-white' : 'flex items-center justify-between gap-1 group'}>
+        <div class="flex items-start gap-1.5 min-w-0">
           <span class="text-amber-600 font-bold shrink-0">⚠️</span>
-          <span class="truncate"><strong>Xero Overdue AR:</strong> {overdueCount} invoice ({overdueAmount}) pending.</span>
+          <div class="min-w-0">
+            <div class="font-bold text-gray-800 truncate">Xero Overdue AR</div>
+            <div class="text-gray-500" style={sidebar ? 'font-size: clamp(10px, 2.7cqi, 11.5px);' : 'font-size: 9px;'}>{overdueCount} invoice ({overdueAmount}) pending.</div>
+          </div>
         </div>
         <button
           disabled={isLoading || cooldownSeconds > 0 || sessionRemaining <= 0}
           on:click={() => submitQuery("Which customer owes the " + overdueAmount + " overdue invoice in Xero, and what is the invoice ID and due date?")}
-          class="shrink-0 text-[8px] font-semibold text-[#0d9488] hover:underline whitespace-nowrap ml-1 bg-teal-50 hover:bg-teal-100 disabled:opacity-40 px-1.5 py-0.5 rounded cursor-pointer disabled:cursor-not-allowed"
+          class="shrink-0 font-semibold text-[#0d9488] hover:underline whitespace-nowrap bg-teal-50 hover:bg-teal-100 disabled:opacity-40 px-2 py-1 rounded border border-teal-200 cursor-pointer disabled:cursor-not-allowed"
+          style={sidebar ? 'font-size: clamp(9.5px, 2.5cqi, 11px);' : 'font-size: 8.5px;'}
           title="Query details with AI"
         >
           Who owes this?
@@ -322,15 +338,19 @@
       </div>
 
       <!-- Signal 2: HubSpot Stalled -->
-      <div class="flex items-center justify-between gap-1 group">
-        <div class="flex items-start gap-1 min-w-0">
+      <div class={sidebar ? 'flex items-center justify-between gap-2 p-2.5 rounded-lg border border-slate-200 bg-white' : 'flex items-center justify-between gap-1 group'}>
+        <div class="flex items-start gap-1.5 min-w-0">
           <span class="text-amber-600 font-bold shrink-0">⚠️</span>
-          <span class="truncate"><strong>HubSpot Stalled:</strong> {stalledCount} deals ({stalledAmount}) past close.</span>
+          <div class="min-w-0">
+            <div class="font-bold text-gray-800 truncate">HubSpot Stalled</div>
+            <div class="text-gray-500" style={sidebar ? 'font-size: clamp(10px, 2.7cqi, 11.5px);' : 'font-size: 9px;'}>{stalledCount} deals ({stalledAmount}) past close.</div>
+          </div>
         </div>
         <button
           disabled={isLoading || cooldownSeconds > 0 || sessionRemaining <= 0}
           on:click={() => submitQuery("List the top 5 stalled deals in HubSpot by value that are past close date with their amounts.")}
-          class="shrink-0 text-[8px] font-semibold text-[#0d9488] hover:underline whitespace-nowrap ml-1 bg-teal-50 hover:bg-teal-100 disabled:opacity-40 px-1.5 py-0.5 rounded cursor-pointer disabled:cursor-not-allowed"
+          class="shrink-0 font-semibold text-[#0d9488] hover:underline whitespace-nowrap bg-teal-50 hover:bg-teal-100 disabled:opacity-40 px-2 py-1 rounded border border-teal-200 cursor-pointer disabled:cursor-not-allowed"
+          style={sidebar ? 'font-size: clamp(9.5px, 2.5cqi, 11px);' : 'font-size: 8.5px;'}
           title="Query details with AI"
         >
           Breakdown deals
@@ -338,15 +358,19 @@
       </div>
 
       <!-- Signal 3: Procore Backlog -->
-      <div class="flex items-center justify-between gap-1 group">
-        <div class="flex items-start gap-1 min-w-0">
+      <div class={sidebar ? 'flex items-center justify-between gap-2 p-2.5 rounded-lg border border-slate-200 bg-white' : 'flex items-center justify-between gap-1 group'}>
+        <div class="flex items-start gap-1.5 min-w-0">
           <span class="text-[#264773] font-bold shrink-0">📋</span>
-          <span class="truncate"><strong>Procore Backlog:</strong> {wipAmount} unbilled contract work.</span>
+          <div class="min-w-0">
+            <div class="font-bold text-gray-800 truncate">Procore Backlog</div>
+            <div class="text-gray-500" style={sidebar ? 'font-size: clamp(10px, 2.7cqi, 11.5px);' : 'font-size: 9px;'}>{wipAmount} unbilled contract work.</div>
+          </div>
         </div>
         <button
           disabled={isLoading || cooldownSeconds > 0 || sessionRemaining <= 0}
           on:click={() => submitQuery("What is our unbilled project delivery backlog broken down by business unit?")}
-          class="shrink-0 text-[8px] font-semibold text-[#0d9488] hover:underline whitespace-nowrap ml-1 bg-teal-50 hover:bg-teal-100 disabled:opacity-40 px-1.5 py-0.5 rounded cursor-pointer disabled:cursor-not-allowed"
+          class="shrink-0 font-semibold text-[#0d9488] hover:underline whitespace-nowrap bg-teal-50 hover:bg-teal-100 disabled:opacity-40 px-2 py-1 rounded border border-teal-200 cursor-pointer disabled:cursor-not-allowed"
+          style={sidebar ? 'font-size: clamp(9.5px, 2.5cqi, 11px);' : 'font-size: 8.5px;'}
           title="Query details with AI"
         >
           By BU
@@ -355,6 +379,10 @@
     </div>
 
     <!-- Embedded Prompt Bar -->
+    <div class={sidebar ? 'mt-auto pt-2.5 border-t border-gray-100' : ''}>
+    {#if sidebar}
+      <div class="font-bold uppercase tracking-wider text-gray-400 mb-1.5" style="font-size: clamp(9.5px, 2.5cqi, 11px);">Ask Copilot</div>
+    {/if}
     <form on:submit|preventDefault={() => submitQuery(inputPrompt)} class="flex items-center gap-1.5 pt-1 border-t border-gray-100">
       <input
         type="text"
@@ -362,25 +390,30 @@
         placeholder={sessionRemaining <= 0 ? "Session limit reached (20 queries)." : cooldownSeconds > 0 ? `Wait ${cooldownSeconds}s...` : "Ask AI about these signals or any metric..."}
         disabled={isLoading || cooldownSeconds > 0 || sessionRemaining <= 0}
         maxlength="250"
-        class="flex-1 bg-gray-50 border border-gray-200 rounded px-2 py-0.5 text-[9px] text-gray-800 placeholder-gray-400 focus:outline-none focus:border-[#0d9488] disabled:opacity-50"
+        class="flex-1 min-w-0 bg-gray-50 border border-gray-200 rounded px-2.5 py-1.5 text-gray-800 placeholder-gray-400 focus:outline-none focus:border-[#0d9488] disabled:opacity-50"
+        style={sidebar ? 'font-size: clamp(10.5px, 2.8cqi, 12px);' : 'font-size: 9px;'}
       />
       <button
         type="submit"
         disabled={isLoading || !inputPrompt.trim() || cooldownSeconds > 0 || sessionRemaining <= 0}
-        class="bg-[#0d9488] hover:bg-[#0f766e] text-white px-2 py-0.5 rounded font-bold text-[8px] disabled:opacity-40 transition"
+        class="bg-[#0d9488] hover:bg-[#0f766e] text-white px-3 py-1.5 rounded font-bold disabled:opacity-40 transition"
+        style={sidebar ? 'font-size: clamp(10px, 2.7cqi, 11.5px);' : 'font-size: 8.5px;'}
       >
         Ask
       </button>
     </form>
 
     <!-- Suggested Prompts Below Chat Bar -->
-    <div class="flex flex-wrap sm:flex-nowrap items-center gap-1.5 pt-1">
-      <span class="text-[8px] text-gray-400 font-semibold whitespace-nowrap">Suggested:</span>
+    <div class="flex flex-wrap items-center gap-1.5 pt-2">
+      {#if !sidebar}
+        <span class="text-[8px] text-gray-400 font-semibold whitespace-nowrap">Suggested:</span>
+      {/if}
       <button
         type="button"
         disabled={isLoading || cooldownSeconds > 0 || sessionRemaining <= 0}
         on:click={() => submitQuery("What are our top revenue drivers across products and business units?")}
-        class="bg-[#0d9488] hover:bg-[#0f766e] disabled:opacity-40 text-white px-1.5 py-0.5 rounded text-[8px] font-semibold whitespace-nowrap cursor-pointer disabled:cursor-not-allowed transition shrink-0 shadow-xs"
+        class="bg-[#0d9488] hover:bg-[#0f766e] disabled:opacity-40 text-white px-2 py-1 rounded font-semibold whitespace-nowrap cursor-pointer disabled:cursor-not-allowed transition shrink-0 shadow-xs"
+        style={sidebar ? 'font-size: clamp(9.5px, 2.5cqi, 11px);' : 'font-size: 8px;'}
       >
         Top Revenue
       </button>
@@ -388,7 +421,8 @@
         type="button"
         disabled={isLoading || cooldownSeconds > 0 || sessionRemaining <= 0}
         on:click={() => submitQuery("Which projects have the highest unbilled WIP value and contract amounts?")}
-        class="bg-[#0d9488] hover:bg-[#0f766e] disabled:opacity-40 text-white px-1.5 py-0.5 rounded text-[8px] font-semibold whitespace-nowrap cursor-pointer disabled:cursor-not-allowed transition shrink-0 shadow-xs"
+        class="bg-[#0d9488] hover:bg-[#0f766e] disabled:opacity-40 text-white px-2 py-1 rounded font-semibold whitespace-nowrap cursor-pointer disabled:cursor-not-allowed transition shrink-0 shadow-xs"
+        style={sidebar ? 'font-size: clamp(9.5px, 2.5cqi, 11px);' : 'font-size: 8px;'}
       >
         Top WIP
       </button>
@@ -396,7 +430,8 @@
         type="button"
         disabled={isLoading || cooldownSeconds > 0 || sessionRemaining <= 0}
         on:click={() => submitQuery("How can I contact the author of this dashboard?")}
-        class="bg-[#0d9488] hover:bg-[#0f766e] disabled:opacity-40 text-white px-1.5 py-0.5 rounded text-[8px] font-semibold whitespace-nowrap cursor-pointer disabled:cursor-not-allowed transition shrink-0 shadow-xs"
+        class="bg-[#0d9488] hover:bg-[#0f766e] disabled:opacity-40 text-white px-2 py-1 rounded font-semibold whitespace-nowrap cursor-pointer disabled:cursor-not-allowed transition shrink-0 shadow-xs"
+        style={sidebar ? 'font-size: clamp(9.5px, 2.5cqi, 11px);' : 'font-size: 8px;'}
       >
         Contact Author
       </button>
@@ -405,18 +440,22 @@
       <button
         type="button"
         on:click={() => (isOpen = !isOpen)}
-        class="ml-auto text-[8px] font-bold px-2 py-0.5 rounded transition whitespace-nowrap cursor-pointer bg-[#0f172a] hover:bg-black text-[#facc15] hover:text-[#fef08a] border border-[#facc15]/40 hover:border-[#facc15] shadow-xs flex items-center gap-1 shrink-0"
+        class="ml-auto font-bold px-2.5 py-1 rounded transition whitespace-nowrap cursor-pointer bg-[#0f172a] hover:bg-black text-[#facc15] hover:text-[#fef08a] border border-[#facc15]/40 hover:border-[#facc15] shadow-xs flex items-center gap-1 shrink-0"
+        style={sidebar ? 'font-size: clamp(9.5px, 2.5cqi, 11px);' : 'font-size: 8px;'}
         title="Toggle Conversation History"
       >
         <span>💬</span>
         <span>{isOpen ? 'Hide Chat' : (messages.length > 0 ? `Show Chat (${messages.length})` : 'Show Chat')}</span>
       </button>
     </div>
+    </div>
   </div>
 
   <!-- Anchored Interactive Conversation Flyout (Responsive Bottom Modal on Mobile, Anchored Dropdown on Desktop) -->
   {#if isOpen}
-    <div class="fixed sm:absolute inset-x-3 sm:inset-x-auto sm:right-0 bottom-3 sm:bottom-auto sm:top-[calc(100%+6px)] w-auto sm:w-[410px] h-[75vh] sm:h-[460px] max-w-[calc(100vw-24px)] sm:max-w-none bg-[#0b111e] border border-[#1e293b] rounded-xl shadow-2xl flex flex-col overflow-hidden text-gray-200 text-xs z-50">
+    <div class={sidebar
+      ? 'fixed sm:absolute inset-x-3 sm:inset-x-auto sm:right-0 bottom-3 sm:bottom-0 w-auto sm:w-[410px] h-[75vh] sm:h-[520px] max-w-[calc(100vw-24px)] sm:max-w-none bg-[#0b111e] border border-[#1e293b] rounded-xl shadow-2xl flex flex-col overflow-hidden text-gray-200 text-xs z-50'
+      : 'fixed sm:absolute inset-x-3 sm:inset-x-auto sm:right-0 bottom-3 sm:bottom-auto sm:top-[calc(100%+6px)] w-auto sm:w-[410px] h-[75vh] sm:h-[460px] max-w-[calc(100vw-24px)] sm:max-w-none bg-[#0b111e] border border-[#1e293b] rounded-xl shadow-2xl flex flex-col overflow-hidden text-gray-200 text-xs z-50'}>
       <!-- Flyout Header -->
       <div class="bg-[#0f172a] px-3.5 py-2.5 border-b border-[#1e293b] flex items-center justify-between">
         <div>

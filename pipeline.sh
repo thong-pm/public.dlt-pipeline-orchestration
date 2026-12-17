@@ -106,44 +106,7 @@ export_pg_env() {
 
 generate_evidence_connection() {
   local target="$1"
-  local connection_dir="$PROJECT_ROOT/evidence_dashboard/sources/analytics"
-  mkdir -p "$connection_dir"
-
-  if [ "$target" = "local" ]; then
-    local pg_host=$(read_secret "destination.postgres.credentials.host" "localhost")
-    local pg_port=$(read_secret "destination.postgres.credentials.port" "5432")
-    local pg_db=$(read_secret "destination.postgres.credentials.database" "wsltest_db")
-    local pg_user=$(read_secret "destination.postgres.credentials.username" "wsltest")
-
-    cat << EOF > "$connection_dir/connection.yaml"
-name: analytics
-type: postgres
-options:
-  host: $pg_host
-  port: $pg_port
-  database: $pg_db
-  user: $pg_user
-  ssl: false
-EOF
-  elif [ "$target" = "dev" ]; then
-    cat << EOF > "$connection_dir/connection.yaml"
-name: analytics
-type: bigquery
-options:
-  authenticator: gcloud-cli
-  project_id: ${GCP_PROJECT_ID:-$PROJECT}
-  dataset: dbt_dev
-EOF
-  else
-    cat << EOF > "$connection_dir/connection.yaml"
-name: analytics
-type: bigquery
-options:
-  authenticator: gcloud-cli
-  project_id: ${GCP_PROJECT_ID:-$PROJECT}
-  dataset: dbt_prod
-EOF
-  fi
+  $PYTHON_CMD "$PROJECT_ROOT/scripts/generate_evidence_sources.py" --target "$target" --project-id "${GCP_PROJECT_ID:-$PROJECT}"
 }
 
 run_local_pipeline() {
@@ -365,8 +328,9 @@ print('Downloaded prod manifest.json from GCS.')
     fi
 
     echo ""
-    echo "=== [Gate 1/6] Secret Hygiene & Network Binding Scan ==="
+    echo "=== [Gate 1/6] Secret Hygiene, Network Scan & Python Unit Tests ==="
     $PYTHON_CMD "$PROJECT_ROOT/scripts/verify_security.py"
+    $PYTHON_CMD -m unittest discover -s "$PROJECT_ROOT/tests" -v
 
     echo ""
     echo "=== [Gate 2/6] Dagster Asset Graph & Job Resolution ==="
@@ -647,24 +611,26 @@ print('✓ Local DuckDB query against dbt_dev replica succeeded:', res)
     (cd "$PROJECT_ROOT/dbt_transform" && $DBT_CMD deps --profiles-dir .) 2>&1 | tee -a "$LOG_FILE"
 
     echo "=== [2/2] Executing Dagster Pipeline Job ($DAGSTER_JOB, Target: $DAGSTER_TARGET) ===" | tee -a "$LOG_FILE"
+    rc=0
     $PYTHON_CMD -c "
 from orchestration.definitions import defs
 job = defs.resolve_job_def('$DAGSTER_JOB')
 result = job.execute_in_process()
 raise SystemExit(0 if result.success else 1)
-" 2>&1 | tee -a "$LOG_FILE"
-    DAGSTER_EXIT_CODE=${PIPESTATUS[0]}
+" > "$LOG_FILE.dagster" 2>&1 || rc=$?
+    cat "$LOG_FILE.dagster" | tee -a "$LOG_FILE"
+    rm -f "$LOG_FILE.dagster"
 
     cd "$PROJECT_ROOT"
     $PYTHON_CMD -m utils.slack_notifier \
-      --dlt-code "$DAGSTER_EXIT_CODE" \
-      --dbt-code "$DAGSTER_EXIT_CODE" \
-      --test-code "$DAGSTER_EXIT_CODE" \
-      --log-file "$LOG_FILE"
+      --dlt-code "$rc" \
+      --dbt-code "$rc" \
+      --test-code "$rc" \
+      --log-file "$LOG_FILE" || true
 
-    if [ $DAGSTER_EXIT_CODE -ne 0 ]; then
-      echo "=== Dagster Pipeline Execution Completed with Errors ==="
-      exit 1
+    if [ "$rc" -ne 0 ]; then
+      echo "=== Dagster Pipeline Execution Completed with Errors (exit $rc) ==="
+      exit "$rc"
     else
       echo "=== Dagster Pipeline Execution Completed Successfully ==="
       exit 0

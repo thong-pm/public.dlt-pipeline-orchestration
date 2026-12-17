@@ -21,6 +21,8 @@ from dagster_dbt import DbtCliResource, DbtProject, dbt_assets
 
 from runners.run_all import RUNNERS
 from scripts.export_copilot_duckdb import OUTPUT_PATH, export_to_duckdb
+from scripts.generate_evidence_sources import generate_sources
+from scripts.simulate_daily_saas import run_daily_simulation
 from scripts.warm_copilot_cache import warm_cache
 from utils.preflight import run_preflight
 from utils.secret_manager import download_secrets, upload_file_to_gcs, upload_secrets
@@ -83,12 +85,14 @@ if not dbt_project.manifest_path.exists():
         check=True,
     )
 
+SIM_DEP = [AssetKey(["simulate_daily_saas_activity"])]
+
 HUBSPOT_SPECS = [
-    AssetSpec(key=AssetKey(["hubspot", table]), group_name="ingestion")
+    AssetSpec(key=AssetKey(["hubspot", table]), group_name="ingestion", deps=SIM_DEP)
     for table in ["contacts", "companies", "deals", "owners", "contacts__deals"]
 ]
 SHOPIFY_SPECS = [
-    AssetSpec(key=AssetKey(["shopify", table]), group_name="ingestion")
+    AssetSpec(key=AssetKey(["shopify", table]), group_name="ingestion", deps=SIM_DEP)
     for table in ["products", "products__variants", "orders"]
 ]
 XERO_SPECS = [
@@ -96,7 +100,7 @@ XERO_SPECS = [
     for table in ["invoices", "invoices__line_items", "contacts", "tenants"]
 ]
 PROCORE_SPECS = [
-    AssetSpec(key=AssetKey(["procore", table]), group_name="ingestion")
+    AssetSpec(key=AssetKey(["procore", table]), group_name="ingestion", deps=SIM_DEP)
     for table in ["projects", "companies", "users", "vendors"]
 ]
 
@@ -208,6 +212,24 @@ def _execute_dlt_source(
         )
 
 
+@asset(
+    key=AssetKey(["simulate_daily_saas_activity"]),
+    group_name="simulation",
+)
+def simulate_daily_saas_activity(context: AssetExecutionContext) -> MaterializeResult:
+    enabled = os.environ.get("ENABLE_DAILY_SIMULATOR", "false").lower() in ("true", "1", "yes")
+    if not enabled:
+        context.log.info("ENABLE_DAILY_SIMULATOR is false; skipping daily SaaS simulation.")
+        return MaterializeResult(metadata={"status": "disabled"})
+
+    os.chdir(PROJECT_ROOT)
+    download_secrets()
+    summary = run_daily_simulation(dry_run=False, wait_seconds=15)
+    upload_secrets()
+    context.log.info(f"Daily SaaS simulation summary: {summary}")
+    return MaterializeResult(metadata=summary)
+
+
 @multi_asset(name="dlt_hubspot_assets", specs=HUBSPOT_SPECS)
 def dlt_hubspot_assets(context: AssetExecutionContext) -> Iterable[MaterializeResult]:
     yield from _execute_dlt_source("hubspot", HUBSPOT_SPECS, context)
@@ -311,10 +333,12 @@ def copilot_preset_cache() -> MaterializeResult:
     ],
 )
 def evidence_static_site() -> MaterializeResult:
+    project_id = os.environ.get("GCP_PROJECT_ID", "")
+    generate_sources(target=DAGSTER_TARGET, project_id=project_id)
     evidence_env = {
         **os.environ,
         "EVIDENCE_SOURCE__analytics__dataset": DATASET_ID,
-        "EVIDENCE_SOURCE__analytics__project_id": os.environ.get("GCP_PROJECT_ID", ""),
+        "EVIDENCE_SOURCE__analytics__project_id": project_id,
     }
     subprocess.run(["npm", "run", "sources"], cwd=EVIDENCE_DIR, env=evidence_env, check=True)
     subprocess.run(["npm", "run", "build"], cwd=EVIDENCE_DIR, env=evidence_env, check=True)
@@ -345,13 +369,15 @@ copilot_sync_job = define_asset_job(
 prod_pipeline_job = define_asset_job(
     name="prod_pipeline_job",
     selection=(
-        AssetSelection.groups("ingestion")
+        AssetSelection.assets(simulate_daily_saas_activity)
+        | AssetSelection.groups("ingestion")
         | AssetSelection.assets(dbt_analytics_assets, copilot_duckdb_replica, copilot_preset_cache)
     ),
 )
 
 defs = Definitions(
     assets=[
+        simulate_daily_saas_activity,
         dlt_hubspot_assets,
         dlt_shopify_assets,
         dlt_xero_assets,

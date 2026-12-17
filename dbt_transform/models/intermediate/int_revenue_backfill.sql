@@ -46,6 +46,10 @@ years as (
     union all select 2024
     union all select 2025
     union all select 2026
+    union all select 2027
+    union all select 2028
+    union all select 2029
+    union all select 2030
 ),
 
 months as (
@@ -105,7 +109,8 @@ backfill_grid as (
        and c.cal_year = rip.inv_year
        and c.cal_month = rip.inv_month
     where rip.client_name is null
-      and c.transaction_date <= cast('2026-10-31' as timestamp)
+      and c.cal_year <= extract(year from current_date)
+      and c.transaction_date <= cast(current_date as timestamp)
 ),
 
 calculated as (

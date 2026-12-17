@@ -13,8 +13,11 @@ on:
       - 'sources/**'
       - 'runners/**'
       - 'orchestration/**'
+      - 'tests/**'
       - 'utils/**'
       - 'Dockerfile'
+      - 'pyproject.toml'
+      - 'poetry.lock'
       - '.github/workflows/deploy-dashboard.yml'
   pull_request:
     branches:
@@ -25,8 +28,18 @@ on:
       - 'evidence_dashboard/**'
       - 'deploy/**'
       - 'scripts/**'
+      - 'sources/**'
+      - 'runners/**'
+      - 'orchestration/**'
+      - 'tests/**'
+      - 'utils/**'
+      - 'Dockerfile'
+      - 'pyproject.toml'
+      - 'poetry.lock'
       - '.github/workflows/deploy-dashboard.yml'
   workflow_dispatch:
+  schedule:
+    - cron: '30 1 * * *'
 
 permissions:
   contents: write
@@ -86,7 +99,7 @@ jobs:
           print(f"CLOUD_RUN_JOB={job_name}")
           PYEOF
 
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ "${{ github.event_name }}" = "schedule" ]; then
             echo "dbt=true" >> "$GITHUB_OUTPUT"
             echo "copilot=true" >> "$GITHUB_OUTPUT"
             echo "job=false" >> "$GITHUB_OUTPUT"
@@ -120,7 +133,7 @@ jobs:
           if echo "$DIFF_FILES" | grep -qE '^(deploy/gcp/chat_proxy/|scripts/.*copilot.*\.py)'; then
             COPILOT_CHANGED="true"
           fi
-          if echo "$DIFF_FILES" | grep -qE '^(sources/|runners/|orchestration/|utils/|Dockerfile|pyproject\.toml)'; then
+          if echo "$DIFF_FILES" | grep -qE '^(sources/|runners/|orchestration/|utils/|Dockerfile|pyproject\.toml|poetry\.lock|scripts/simulate_daily_saas\.py)'; then
             JOB_CHANGED="true"
           fi
           if echo "$DIFF_FILES" | grep -qE '^(evidence_dashboard/|\.github/workflows/deploy-dashboard\.yml)'; then
@@ -146,18 +159,43 @@ jobs:
           credentials_json: ${{ secrets.GCP_SA_KEY }}
           export_environment_variables: true
 
-      - name: Setup Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-
       - name: "Gate 0a: Secret Scanning (Gitleaks)"
         uses: gitleaks/gitleaks-action@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Cache Poetry Virtualenv
+        id: cache-venv
+        uses: actions/cache@v4
+        with:
+          path: .venv
+          key: venv-${{ runner.os }}-py3.12-${{ hashFiles('poetry.lock') }}
+
+      - name: Install Python Dependencies (Poetry)
+        run: |
+          if [ ! -x ".venv/bin/python" ] || ! .venv/bin/python -c "import sys" >/dev/null 2>&1; then
+            rm -rf .venv
+            pip install --quiet poetry==2.4.1
+            poetry config virtualenvs.in-project true
+            poetry install --only main --no-interaction --no-ansi --no-root
+          fi
+          echo "${PWD}/.venv/bin" >> "$GITHUB_PATH"
+
       - name: "Gate 0b: Project ID, SA Email & Loopback Binding Scan"
         run: python3 scripts/verify_security.py
+
+      - name: "Gate 0c: Python Unit Tests & Dagster Asset Graph"
+        env:
+          DAGSTER_TARGET: ${{ env.DBT_TARGET }}
+          DBT_BIGQUERY_DATASET: ${{ env.BQ_DATASET }}
+        run: |
+          python3 -m unittest discover -s tests -v
+          python3 -c "from orchestration.definitions import defs; assets = list(defs.resolve_asset_graph().get_all_asset_keys()); job = defs.resolve_job_def('prod_pipeline_job'); print(f'✓ Dagster graph OK: {len(assets)} assets, job={job.name}')"
 
       - name: "Gate 1: Preflight & Backend Health Check"
         if: steps.changes.outputs.dashboard == 'true' || steps.changes.outputs.copilot == 'true'
@@ -217,7 +255,6 @@ jobs:
         env:
           DBT_BIGQUERY_DATASET: ${{ env.BQ_DATASET }}
         run: |
-          pip install --quiet dbt-core dbt-bigquery google-cloud-storage
           cd dbt_transform
           dbt deps --profiles-dir .
 
@@ -248,18 +285,18 @@ jobs:
           " || true
           fi
 
-      - name: "Sync AI Copilot DuckDB, Preset Cache & Deploy Cloud Function (main only)"
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && (steps.changes.outputs.copilot == 'true' || steps.changes.outputs.dbt == 'true')
+      - name: "Sync AI Copilot DuckDB, Preset Cache & Deploy Cloud Function (dry-run on dev, deploy on main)"
+        if: steps.changes.outputs.copilot == 'true' || steps.changes.outputs.dbt == 'true'
         env:
-          BIGQUERY_DATASET: dbt_prod
+          BIGQUERY_DATASET: ${{ env.BQ_DATASET }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
-          pip install --quiet pandas pyarrow google-cloud-storage -r deploy/gcp/chat_proxy/requirements.txt
           python scripts/export_copilot_duckdb.py
           python scripts/warm_copilot_cache.py
 
-          if [ -n "${GCS_TOKEN_BUCKET:-}" ]; then
-            python3 -c "
+          if [ "${{ github.event_name }}" != "pull_request" ] && [ "${{ github.ref }}" = "refs/heads/main" ]; then
+            if [ -n "${GCS_TOKEN_BUCKET:-}" ]; then
+              python3 -c "
           import os
           from google.cloud import storage
           bucket = storage.Client().bucket(os.environ['GCS_TOKEN_BUCKET'])
@@ -267,31 +304,34 @@ jobs:
           bucket.blob('copilot/copilot_preset_cache.json').upload_from_filename('deploy/gcp/chat_proxy/copilot_preset_cache.json')
           print('Uploaded Copilot artifacts to GCS.')
           " || true
-          fi
-
-          if [ "${{ steps.changes.outputs.copilot }}" = "true" ]; then
-            ENV_VARS="GCP_PROJECT_ID=${GCP_PROJECT_ID},BIGQUERY_DATASET=dbt_prod"
-            if [ -n "${GCS_TOKEN_BUCKET:-}" ]; then
-              ENV_VARS="${ENV_VARS},GCS_TOKEN_BUCKET=${GCS_TOKEN_BUCKET}"
-            fi
-            if [ -n "${GEMINI_API_KEY:-}" ]; then
-              ENV_VARS="${ENV_VARS},GEMINI_API_KEY=${GEMINI_API_KEY}"
             fi
 
-            gcloud functions deploy cockpit-ai-chat \
-              --gen2 \
-              --project="${GCP_PROJECT_ID}" \
-              --region="${GCP_REGION}" \
-              --runtime=python311 \
-              --source=deploy/gcp/chat_proxy \
-              --entry-point=chat_handler \
-              --trigger-http \
-              --allow-unauthenticated \
-              --service-account="${GCP_SA_EMAIL}" \
-              --update-env-vars="${ENV_VARS}" \
-              --memory=512Mi \
-              --timeout=60s \
-              --max-instances=5
+            if [ "${{ steps.changes.outputs.copilot }}" = "true" ]; then
+              ENV_VARS="GCP_PROJECT_ID=${GCP_PROJECT_ID},BIGQUERY_DATASET=dbt_prod"
+              if [ -n "${GCS_TOKEN_BUCKET:-}" ]; then
+                ENV_VARS="${ENV_VARS},GCS_TOKEN_BUCKET=${GCS_TOKEN_BUCKET}"
+              fi
+              if [ -n "${GEMINI_API_KEY:-}" ]; then
+                ENV_VARS="${ENV_VARS},GEMINI_API_KEY=${GEMINI_API_KEY}"
+              fi
+
+              gcloud functions deploy cockpit-ai-chat \
+                --gen2 \
+                --project="${GCP_PROJECT_ID}" \
+                --region="${GCP_REGION}" \
+                --runtime=python311 \
+                --source=deploy/gcp/chat_proxy \
+                --entry-point=chat_handler \
+                --trigger-http \
+                --allow-unauthenticated \
+                --service-account="${GCP_SA_EMAIL}" \
+                --update-env-vars="${ENV_VARS}" \
+                --memory=512Mi \
+                --timeout=60s \
+                --max-instances=5
+            fi
+          else
+            echo "Dry-run verified against ${BIGQUERY_DATASET} (GCS upload & Cloud Function deploy skipped outside main)."
           fi
 
       - name: "Gate 3: URL Routing Tests & Evidence Build"
@@ -304,8 +344,7 @@ jobs:
           npm run test:url
           npm ci
 
-          mkdir -p sources/analytics
-          printf "name: analytics\ntype: bigquery\noptions:\n  authenticator: gcloud-cli\n  project_id: ${GCP_PROJECT_ID}\n  dataset: ${BQ_DATASET}\n" > sources/analytics/connection.yaml
+          python3 ../scripts/generate_evidence_sources.py --target "${DBT_TARGET}" --project-id "${GCP_PROJECT_ID}"
           sed -i '/^deployment:/,$d' evidence.config.yaml
           printf "\ndeployment:\n  basePath: ${BASE_PATH}\n" >> evidence.config.yaml
 

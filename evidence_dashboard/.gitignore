@@ -10,3 +10,4 @@ static/data
 .evidence/meta
 .evidence/.last_target
 sources/**/connection.yaml
+sources/analytics/*.sql

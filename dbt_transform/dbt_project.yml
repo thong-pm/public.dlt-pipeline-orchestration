@@ -21,3 +21,7 @@ models:
 
 vars:
   use_demo_data: false
+  assumed_revenue_target_multiplier: 1.15
+  assumed_cash_collection_rate: 0.92
+  assumed_ar_overdue_rate: 0.08
+  assumed_wip_pipeline_factor: 0.65

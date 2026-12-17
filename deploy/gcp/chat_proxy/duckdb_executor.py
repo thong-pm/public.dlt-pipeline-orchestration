@@ -2,14 +2,15 @@
 
 import json
 import os
-import re
 import tempfile
+import threading
 import time
 import urllib.parse
 from typing import Any, Dict, List, Optional
 import duckdb
 
 DUCKDB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "copilot_warehouse.duckdb")
+QUERY_TIMEOUT_SECONDS = 5.0
 ALLOWED_GCS_ARTIFACTS = {
     "copilot/copilot_warehouse.duckdb": "copilot_warehouse.duckdb",
     "copilot/copilot_preset_cache.json": "copilot_preset_cache.json",
@@ -56,18 +57,17 @@ try:
 except ImportError:
     HAS_SQLGLOT = False
 
-FORBIDDEN_KEYWORDS = [
-    r"\bINSERT\b", r"\bUPDATE\b", r"\bDELETE\b", r"\bDROP\b",
-    r"\bALTER\b", r"\bCREATE\b", r"\bTRUNCATE\b", r"\bMERGE\b",
-    r"\bGRANT\b", r"\bREVOKE\b", r"\bEXEC\b"
-]
+def harden_duckdb_connection(conn: duckdb.DuckDBPyConnection) -> duckdb.DuckDBPyConnection:
+    """Enforce DuckDB engine-level sandbox settings; lock_configuration must run last."""
+    conn.execute("SET enable_external_access = false")
+    conn.execute("SET allow_community_extensions = false")
+    conn.execute("SET autoinstall_known_extensions = false")
+    conn.execute("SET autoload_known_extensions = false")
+    conn.execute("SET memory_limit = '256MB'")
+    conn.execute("SET threads = 2")
+    conn.execute("SET lock_configuration = true")
+    return conn
 
-FORBIDDEN_EXPLORATORY = [
-    r"\binformation_schema\b",
-    r"\bshow\s+tables\b",
-    r"\bsqlite_\w+\b",
-    r"\bpragma\b"
-]
 
 def get_duckdb_connection() -> Optional[duckdb.DuckDBPyConnection]:
     global _duck_conn
@@ -87,87 +87,88 @@ def get_duckdb_connection() -> Optional[duckdb.DuckDBPyConnection]:
     for path in possible_paths:
         if os.path.exists(path):
             try:
-                _duck_conn = duckdb.connect(path, read_only=True)
+                _duck_conn = harden_duckdb_connection(duckdb.connect(path, read_only=True))
                 return _duck_conn
             except Exception as e:
                 print(f"Warning: could not open DuckDB file at {path}: {e}")
 
     return None
 
+
+FORBIDDEN_FUNC_PREFIXES = ("read_", "glob", "sniff_csv", "parquet_", "http")
+FORBIDDEN_SYSTEM_PREFIXES = ("information_schema", "sqlite_", "pg_", "duckdb_")
+
+
 def normalize_sql_for_duckdb(sql: str) -> str:
-    """Validate query AST and strip BigQuery project/dataset prefixes for DuckDB execution."""
+    """Fail-closed SQL AST check (defense-in-depth layer on top of engine hardening)."""
     clean = sql.strip().rstrip(";")
+    if not clean:
+        raise ValueError("Empty or invalid SQL statement.")
 
-    if HAS_SQLGLOT:
-        try:
-            statements = sqlglot.parse(clean, read="bigquery")
-            if not statements:
-                raise ValueError("Empty or invalid SQL statement.")
-            if len(statements) > 1:
-                raise ValueError("Multiple SQL statements detected. Only a single SELECT query is permitted.")
+    if not HAS_SQLGLOT:
+        raise ValueError("SQL AST parser unavailable; refusing to execute query.")
 
-            parsed = statements[0]
-            if not isinstance(parsed, (exp.Select, exp.Union)):
-                raise ValueError("Query must start with SELECT or WITH.")
+    try:
+        statements = sqlglot.parse(clean, read="bigquery")
+    except Exception as err:
+        print(f"[AST Parser] Blocked query due to parse error: {err}")
+        raise ValueError(f"Query rejected by SQL parser: {err}") from err
 
-            forbidden_ast_nodes = (
-                exp.Insert, exp.Update, exp.Delete, exp.Drop, exp.Alter,
-                exp.Create, exp.Merge, exp.Command, exp.Transaction
-            )
-            for node in parsed.walk():
-                if isinstance(node, forbidden_ast_nodes):
-                    raise ValueError(f"Mutation statement detected ({type(node).__name__}). Only read-only SELECT queries are permitted.")
-                if isinstance(node, (exp.Table, exp.Func, exp.Anonymous)):
-                    tbl = (node.name if hasattr(node, "name") and node.name else str(getattr(node, "this", ""))).lower()
-                    if any(f in tbl for f in ["information_schema", "sqlite_", "pg_", "duckdb_"]):
-                        raise ValueError("Exploratory metadata queries on system tables or information_schema are forbidden.")
+    if not statements or any(stmt is None for stmt in statements):
+        raise ValueError("Empty or invalid SQL statement.")
+    if len(statements) > 1:
+        raise ValueError("Multiple SQL statements detected. Only a single SELECT query is permitted.")
 
-            for table in parsed.find_all(exp.Table):
-                table.set("db", None)
-                table.set("catalog", None)
-
-            if not parsed.args.get("limit"):
-                parsed = parsed.limit(50)
-
-            return parsed.sql(dialect="duckdb")
-        except ValueError:
-            raise
-        except Exception as err:
-            print(f"[AST Parser] Notice: sqlglot parse exception ({err}), falling back to regex sanitizer.")
-
-    # Regex defense-in-depth fallback
-    for pattern in FORBIDDEN_KEYWORDS:
-        if re.search(pattern, clean, re.IGNORECASE):
-            raise ValueError("Mutation statement detected. Only read-only SELECT queries are permitted.")
-
-    for pattern in FORBIDDEN_EXPLORATORY:
-        if re.search(pattern, clean, re.IGNORECASE):
-            raise ValueError("Exploratory metadata queries on system tables or information_schema are forbidden. Refer exclusively to the schema catalog.")
-
-    if not (clean.upper().startswith("SELECT") or clean.upper().startswith("WITH")):
+    parsed = statements[0]
+    if not isinstance(parsed, (exp.Select, exp.Union)):
         raise ValueError("Query must start with SELECT or WITH.")
 
-    clean = re.sub(r"`?[a-zA-Z0-9_-]+`?\.`?dbt_(?:prod|dev)`?\.`?([a-zA-Z0-9_]+)`?", r"\1", clean, flags=re.IGNORECASE)
-    clean = re.sub(r"`?dbt_(?:prod|dev)`?\.`?([a-zA-Z0-9_]+)`?", r"\1", clean, flags=re.IGNORECASE)
-    clean = re.sub(r"\bFLOAT64\b", "DOUBLE", clean, flags=re.IGNORECASE)
+    forbidden_ast_nodes = (
+        exp.Insert, exp.Update, exp.Delete, exp.Drop, exp.Alter,
+        exp.Create, exp.Merge, exp.Command, exp.Transaction
+    )
+    for node in parsed.walk():
+        if isinstance(node, forbidden_ast_nodes):
+            raise ValueError(f"Mutation statement detected ({type(node).__name__}). Only read-only SELECT queries are permitted.")
+        if isinstance(node, (exp.Table, exp.Func, exp.Anonymous)):
+            candidates = [
+                (node.name if hasattr(node, "name") and node.name else "").lower(),
+                (node.sql_name() if hasattr(node, "sql_name") else "").lower(),
+                str(getattr(node, "this", "")).lower(),
+            ]
+            if any(prefix in c for c in candidates for prefix in FORBIDDEN_SYSTEM_PREFIXES):
+                raise ValueError("Exploratory metadata queries on system tables or information_schema are forbidden.")
+            if isinstance(node, (exp.Func, exp.Anonymous)) and any(
+                c.startswith(prefix) for c in candidates for prefix in FORBIDDEN_FUNC_PREFIXES
+            ):
+                raise ValueError(f"External file or network function '{candidates[1] or candidates[0]}' is forbidden.")
 
-    if not re.search(r"\bLIMIT\b", clean, re.IGNORECASE):
-        clean += " LIMIT 50"
+    for table in parsed.find_all(exp.Table):
+        table.set("db", None)
+        table.set("catalog", None)
 
-    return clean
+    if not parsed.args.get("limit"):
+        parsed = parsed.limit(50)
+
+    return parsed.sql(dialect="duckdb")
+
 
 def run_analytical_query(sql_query: str) -> str:
     """
-    Executes a read-only query using in-memory DuckDB (< 1ms).
+    Executes a read-only query using hardened in-memory DuckDB with a timeout guard.
     Falls back to BigQuery executor if DuckDB database is unavailable.
     """
     t0 = time.time()
     conn = get_duckdb_connection()
 
     if conn is not None:
+        timer: Optional[threading.Timer] = None
         try:
             clean_sql = normalize_sql_for_duckdb(sql_query)
             cursor = conn.cursor()
+            timer = threading.Timer(QUERY_TIMEOUT_SECONDS, conn.interrupt)
+            timer.daemon = True
+            timer.start()
             cursor.execute(clean_sql)
             columns = [desc[0] for desc in cursor.description]
             raw_rows = cursor.fetchall()
@@ -192,6 +193,9 @@ def run_analytical_query(sql_query: str) -> str:
             return json.dumps({"error": str(val_err), "status": "forbidden_query"})
         except Exception as duck_err:
             return json.dumps({"status": "sql_error", "message": f"SQL execution failed in DuckDB: {duck_err}"})
+        finally:
+            if timer is not None:
+                timer.cancel()
 
     # Fallback to BigQuery
     from bq_executor import run_analytical_query as bq_run

@@ -14,10 +14,15 @@ with calendar_months as (
         union all select 2024
         union all select 2025
         union all select 2026
+        union all select 2027
+        union all select 2028
+        union all select 2029
+        union all select 2030
     ) y
     cross join (
         select distinct month_num from {{ ref('seed_backfill_params') }}
     ) m
+    where y.cal_year <= extract(year from current_date)
 ),
 
 spine as (
@@ -91,8 +96,8 @@ xero_ar_summary as (
     select
         coalesce(pm.business_unit_id, 1) as business_unit_id,
         coalesce(pm.region_id, 1) as region_id,
-        count(case when date(due_date) < date('2026-06-15') and amount_due > 0 then 1 end) as overdue_invoices_count,
-        sum(case when date(due_date) < date('2026-06-15') and amount_due > 0 then amount_due else 0 end) as real_ar_overdue
+        count(case when date(due_date) < current_date and amount_due > 0 then 1 end) as overdue_invoices_count,
+        sum(case when date(due_date) < current_date and amount_due > 0 then amount_due else 0 end) as real_ar_overdue
     from {{ ref('stg_xero__invoices') }} xi
     left join {{ ref('seed_project_mapping') }} pm on xi.contact_name = pm.client_name
     where xi.invoice_status in ('PAID', 'AUTHORISED')
@@ -103,8 +108,8 @@ hubspot_stalled_summary as (
     select
         coalesce(pm.business_unit_id, 1) as business_unit_id,
         coalesce(pm.region_id, 1) as region_id,
-        count(case when deal_stage = 'appointmentscheduled' and date(coalesce(closed_at, notes_last_updated_at)) < date '2026-06-15' then 1 end) as stalled_deals_count,
-        sum(case when deal_stage = 'appointmentscheduled' and date(coalesce(closed_at, notes_last_updated_at)) < date '2026-06-15' then amount else 0 end) as stalled_deals_amount
+        count(case when deal_stage = 'appointmentscheduled' and date(coalesce(closed_at, notes_last_updated_at)) < current_date then 1 end) as stalled_deals_count,
+        sum(case when deal_stage = 'appointmentscheduled' and date(coalesce(closed_at, notes_last_updated_at)) < current_date then amount else 0 end) as stalled_deals_amount
     from {{ ref('stg_hubspot__deals') }} d
     left join {{ ref('seed_project_mapping') }} pm on d.deal_name like concat(pm.client_name, '%')
     group by 1, 2
@@ -128,7 +133,7 @@ combined as (
         coalesce(mp.total_booked_pipeline, 0.0) as total_booked_pipeline,
         coalesce(mp.total_weighted_open_pipeline, 0.0) as total_weighted_open_pipeline,
         case
-            when s.cal_year = 2026 then coalesce(ap.active_count, 6)
+            when s.cal_year = extract(year from current_date) then coalesce(ap.active_count, 6)
             else round(cast(4 + s.business_unit_id * 2 as numeric), 0)
         end as active_projects_count,
         mr.backfill_revenue_amount,
@@ -165,26 +170,27 @@ select
     region,
 
     total_billed_revenue,
-    round(cast(total_billed_revenue * 1.15 as {{ dbt.type_numeric() }}), 2) as billed_revenue_target,
+    -- Assumption-based ratios configured via dbt_project.yml vars until direct payment/WIP joins replace them
+    round(cast(total_billed_revenue * {{ var('assumed_revenue_target_multiplier') }} as {{ dbt.type_numeric() }}), 2) as billed_revenue_target,
 
     case
-        when cal_year = 2026 and month_num = 6 then real_ar_overdue
-        else round(cast(total_billed_revenue * 0.08 as {{ dbt.type_numeric() }}), 2)
+        when cal_year = extract(year from current_date) and month_num = extract(month from current_date) then real_ar_overdue
+        else round(cast(total_billed_revenue * {{ var('assumed_ar_overdue_rate') }} as {{ dbt.type_numeric() }}), 2)
     end as total_ar_overdue,
     case
-        when cal_year = 2026 and month_num = 6 then real_overdue_count
+        when cal_year = extract(year from current_date) and month_num = extract(month from current_date) then real_overdue_count
         else case when total_billed_revenue > 0 then 1 else 0 end
     end as overdue_invoices_count,
     case
-        when cal_year = 2026 and month_num = 6 then real_stalled_count
+        when cal_year = extract(year from current_date) and month_num = extract(month from current_date) then real_stalled_count
         else 0
     end as stalled_deals_count,
     case
-        when cal_year = 2026 and month_num = 6 then real_stalled_amount
+        when cal_year = extract(year from current_date) and month_num = extract(month from current_date) then real_stalled_amount
         else 0.0
     end as stalled_deals_amount,
 
-    round(cast(total_billed_revenue * 0.92 as {{ dbt.type_numeric() }}), 2) as total_cash_collected,
+    round(cast(total_billed_revenue * {{ var('assumed_cash_collection_rate') }} as {{ dbt.type_numeric() }}), 2) as total_cash_collected,
 
     total_booked_pipeline,
     total_weighted_open_pipeline,
@@ -207,7 +213,7 @@ select
         else null
     end as margin_fade_pct,
 
-    greatest(0, round(cast((total_booked_pipeline * 0.65) - total_billed_revenue as {{ dbt.type_numeric() }}), 2)) as wip_value,
+    greatest(0, round(cast((total_booked_pipeline * {{ var('assumed_wip_pipeline_factor') }}) - total_billed_revenue as {{ dbt.type_numeric() }}), 2)) as wip_value,
     greatest(0, round(cast(total_booked_pipeline - total_billed_revenue as {{ dbt.type_numeric() }}), 2)) as wip_billing_schedule,
     round(cast(total_billed_revenue + total_weighted_open_pipeline as {{ dbt.type_numeric() }}), 2) as total_revenue_forecast,
 

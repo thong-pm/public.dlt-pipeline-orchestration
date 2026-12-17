@@ -1,10 +1,15 @@
 ---
 title: "Operations & Catalog Analytics"
+full_width: true
+sidebar: never
+hide_toc: true
+hide_header: true
+hide_breadcrumbs: true
 ---
 
 <script>
   import DemoDisclaimer from '$lib/DemoDisclaimer.svelte';
-  const DASHBOARD_DAY = '2026-06-15';
+  const DASHBOARD_DAY = new Date().toISOString().slice(0, 10);
 
   function formatDate(date) {
     const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -79,7 +84,6 @@ title: "Operations & Catalog Analytics"
   :global(h1) { display: none !important; }
   
   /* Hide the default Svelte breadcrumbs / Home link at the top of the page */
-  :global(main > :first-child) { display: none !important; }
   :global(.breadcrumbs), :global(.breadcrumb) { display: none !important; }
   
   :global(.over-container), :global([class*="over-container"]) {
@@ -93,7 +97,7 @@ title: "Operations & Catalog Analytics"
   
   /* Set global background and text colors */
   :global(body) { 
-    background-color: #05070b !important; 
+    background-color: #0b111c !important; 
     overflow-y: auto !important; 
   }
 
@@ -103,19 +107,37 @@ title: "Operations & Catalog Analytics"
     }
   }
   
-  /* Expand the main content to fill the screen width up to a limit and center vertically */
-  :global(main) { 
-    background-color: #05070b !important; 
-    max-width: 1280px !important; /* Virtual Width Target */
-    margin: 0 auto !important;
-    padding: 0.5rem 0.75rem 1rem 0.75rem !important;
+  :global(div[data-sveltekit-preload-data] > div.max-w-full) {
+    padding-left: 0 !important;
+    padding-right: 0 !important;
   }
 
-  @media (min-width: 640px) {
-    :global(main) {
-      padding: 0.75rem 1.5rem 1.25rem 1.5rem !important; /* Top: 12px, Bottom: 20px buffer */
+  :global(main) { 
+    background-color: #0b111c !important; 
+    max-width: 100% !important; 
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  .cockpit-shell {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    box-sizing: border-box;
+  }
+
+  @media (min-width: 1200px) {
+    .cockpit-shell {
+      min-height: 100vh;
     }
   }
+
+  :global(.kpi-card) { container-type: inline-size; }
+  :global(.kpi-label) { font-size: clamp(10px, 0.65vw, 11.5px) !important; }
+  :global(.kpi-value) { font-size: clamp(20px, 1.4vw, 26px) !important; }
+  :global(.kpi-foot) { font-size: clamp(10px, 0.62vw, 11.5px) !important; }
+  :global(.chart-title) { font-size: clamp(12px, 0.78vw, 14px) !important; }
+  :global(.src-pill) { font-size: 10px; font-weight: 700; padding: 0.1rem 0.45rem; border-radius: 999px; background: #f1f5f9; color: #64748b; white-space: nowrap; }
 
   /* Thin white border outline for all cards */
   :global(.bg-white) {
@@ -200,12 +222,12 @@ select
     coalesce(count(case when is_active = false then 1 end) * 1.0 / nullif(count(*), 0), 0) as completion_rate
 from analytics.dim_projects
 where created_at >= case
-    when '${inputs.time_filter}' = 'mtd' then date_trunc('month', '2026-06-15'::date)
-    when '${inputs.time_filter}' = 'qtd' then date_trunc('quarter', '2026-06-15'::date)
-    when '${inputs.time_filter}' = 'ytd' then date_trunc('year', '2026-06-15'::date)
+    when '${inputs.time_filter}' = 'mtd' then date_trunc('month', current_date)
+    when '${inputs.time_filter}' = 'qtd' then date_trunc('quarter', current_date)
+    when '${inputs.time_filter}' = 'ytd' then date_trunc('year', current_date)
     else '1970-01-01'::date
 end
-and created_at <= '2026-06-15'::date
+and created_at <= current_date
 ```
 
 ```sql kpi_total_catalog_value
@@ -226,12 +248,12 @@ select
     case when is_active = true then '🟢 Active' else '⚪ Completed' end as status
 from analytics.dim_projects
 where created_at >= case
-    when '${inputs.time_filter}' = 'mtd' then date_trunc('month', '2026-06-15'::date)
-    when '${inputs.time_filter}' = 'qtd' then date_trunc('quarter', '2026-06-15'::date)
-    when '${inputs.time_filter}' = 'ytd' then date_trunc('year', '2026-06-15'::date)
+    when '${inputs.time_filter}' = 'mtd' then date_trunc('month', current_date)
+    when '${inputs.time_filter}' = 'qtd' then date_trunc('quarter', current_date)
+    when '${inputs.time_filter}' = 'ytd' then date_trunc('year', current_date)
     else '1970-01-01'::date
 end
-and created_at <= '2026-06-15'::date
+and created_at <= current_date
 order by status asc, project_name asc
 ```
 
@@ -241,161 +263,134 @@ select
     avg(price) as average_price
 from analytics.dim_products
 where created_at >= case
-    when '${inputs.time_filter}' = 'mtd' then date_trunc('month', '2026-06-15'::date)
-    when '${inputs.time_filter}' = 'qtd' then date_trunc('quarter', '2026-06-15'::date)
-    when '${inputs.time_filter}' = 'ytd' then date_trunc('year', '2026-06-15'::date)
+    when '${inputs.time_filter}' = 'mtd' then date_trunc('month', current_date)
+    when '${inputs.time_filter}' = 'qtd' then date_trunc('quarter', current_date)
+    when '${inputs.time_filter}' = 'ytd' then date_trunc('year', current_date)
     else '1970-01-01'::date
 end
-and created_at <= '2026-06-15'::date
+and created_at <= current_date
 group by all
 order by average_price desc
 ```
 
+```sql cockpit_summary
+select
+    coalesce(sum(case when date_trunc('month', month_date) = date_trunc('month', current_date) then total_ar_overdue else 0 end), 0) as total_ar_overdue,
+    coalesce(sum(case when date_trunc('month', month_date) = date_trunc('month', current_date) then overdue_invoices_count else 0 end), 0) as overdue_invoices_count,
+    coalesce(sum(stalled_deals_count), 0) as stalled_deals_count,
+    coalesce(sum(stalled_deals_amount), 0) as stalled_deals_amount,
+    coalesce(sum(wip_value), 0) as wip_value
+from analytics.fct_executive_cockpit
+where month_date >= case
+    when '${inputs.time_filter}' = 'mtd' then date_trunc('month', current_date)
+    when '${inputs.time_filter}' = 'qtd' then date_trunc('quarter', current_date)
+    when '${inputs.time_filter}' = 'ytd' then date_trunc('year', current_date)
+    else '1970-01-01'::date
+end
+and month_date <= current_date
+and ('%' in ${inputs.business_unit.value} or (select null where 0) in ${inputs.business_unit.value} or cast(business_unit_id as text) in ${inputs.business_unit.value})
+and ('%' in ${inputs.region.value} or (select null where 0) in ${inputs.region.value} or cast(region_id as text) in ${inputs.region.value})
+```
+
 <!-- UI Layout -->
 
-<DashboardHeader activePage="operations" {buildNavUrl} />
-
-<div class="flex flex-col md:flex-row justify-between items-start gap-4 mb-3.5">
-  <!-- Left Side: Title & Filter Controls -->
-  <div class="flex flex-col gap-2">
-    <div class="flex items-center gap-1.5">
-      <span class="text-base font-extrabold text-[#0d9488]">Operations & Product Catalog</span>
-      <DemoDisclaimer title="Operations & Product Catalog" description="Procore contract delivery, job costing margins, project progress, and Shopify product performance." />
-    </div>
-    
-    <!-- Dynamic 3 Slicers: Date Range, Business Unit, Region -->
-    <div class="flex flex-wrap items-start gap-3">
-      <!-- Date Slicer Column: ButtonGroup + Date Range Display ALWAYS BELOW -->
-      <div class="flex flex-col gap-1">
-        <GlobalSingleSelect name="time_filter" defaultValue="ytd" />
-
-        <div class="text-[9px] text-gray-500 font-semibold bg-white shadow-sm border border-gray-200 px-2 py-0.5 rounded flex items-center gap-1.5 w-max">
-          <span class="text-gray-400">📅</span> {dateRangeText}
-        </div>
-      </div>
-      
-      <!-- Bound dynamically to SQL queries bu_list and region_list -->
-      <div class="flex flex-wrap items-center gap-2">
-        <GlobalMultiSelect name="business_unit" title="Business Unit" data={bu_list} valueColumn="business_unit_id" labelColumn="business_unit" />
-        <GlobalMultiSelect name="region" title="Region" data={region_list} valueColumn="region_id" labelColumn="region" />
-      </div>
-    </div>
-    
-    <div style="color: #ffffff;" class="text-[8px] font-semibold bg-white/10 border border-white/20 px-2 py-0.5 rounded self-start">
-      Date snapshotted at June 2026
-    </div>
+<div class="cockpit-shell">
+<DashboardHeader activePage="operations" compact={true} {buildNavUrl}>
+  <div class="flex items-center gap-1.5">
+    <span class="text-xs font-medium text-slate-300">Operations & Product Catalog</span>
+    <DemoDisclaimer title="Operations & Product Catalog" description="Procore contract delivery, job costing margins, project progress, and Shopify product performance." />
   </div>
-
-  <!-- Right Side: Operations Insights Card (Locked height to prevent layout push) -->
-  <div class="flex flex-col items-end self-stretch md:self-auto">
-    <div class="bg-white rounded-xl shadow-sm border-t-4 border-[#B45309] px-3.5 py-2 w-full md:w-[320px] min-h-[75px] h-auto flex flex-col justify-between text-[9px]">
-      <div class="font-bold uppercase tracking-wider text-gray-500 text-[8px] flex items-center gap-1">
-        <span>💡</span> Operations Insights
-      </div>
-      <div class="flex flex-col gap-0.5 text-gray-500 leading-tight">
-        {#if kpi_completion_rate[0]?.completion_rate && kpi_completion_rate[0]?.completion_rate < 0.80}
-          <div class="flex items-start gap-1">
-            <span class="text-amber-600 font-bold">✦</span>
-            <span>Completion rate is low (<Value data={kpi_completion_rate} column=completion_rate fmt="pct0" /> vs 80% target)</span>
-          </div>
-        {:else}
-          <div class="flex items-start gap-1">
-            <span class="text-teal-600 font-bold">✦</span>
-            <span>Completion rate is healthy (<Value data={kpi_completion_rate} column=completion_rate fmt="pct0" />)</span>
-          </div>
-        {/if}
-        {#if kpi_total_variants[0]?.total_variants && kpi_total_variants[0]?.total_variants < 10}
-          <div class="flex items-start gap-1">
-            <span class="text-amber-600 font-bold">✦</span>
-            <span>Shopify catalog is small (<Value data={kpi_total_variants} column=total_variants /> variants registered)</span>
-          </div>
-        {:else}
-          <div class="flex items-start gap-1">
-            <span class="text-teal-600 font-bold">✦</span>
-            <span>Shopify catalog is active (<Value data={kpi_total_variants} column=total_variants /> variants)</span>
-          </div>
-        {/if}
-      </div>
+  <div slot="filters" class="flex flex-wrap items-center gap-2">
+    <GlobalSingleSelect name="time_filter" defaultValue="ytd" />
+    <div class="text-[10px] text-slate-200 font-semibold bg-slate-800/80 border border-slate-700/70 px-2.5 py-1 rounded-md flex items-center gap-1.5 whitespace-nowrap">
+      <span class="text-slate-400">📅</span> {dateRangeText}
     </div>
+    <GlobalMultiSelect name="business_unit" title="Business Unit" data={bu_list} valueColumn="business_unit_id" labelColumn="business_unit" />
+    <GlobalMultiSelect name="region" title="Region" data={region_list} valueColumn="region_id" labelColumn="region" />
   </div>
-</div>
+</DashboardHeader>
+
+<!-- Main 80/20 Split: Left Analytics (80%) | Right Diagnostic Copilot (20%) -->
+<div class="grid grid-cols-1 lg:grid-cols-[4fr_1fr] gap-5 flex-1 min-h-0" style="padding: 1.75rem 8rem 3rem 8rem;">
+<div class="flex flex-col gap-4 min-w-0">
 
 <!-- Row 1: Operations KPIs -->
-<div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3.5 mb-3.5">
+<div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
   
   <!-- KPI 1: Project Completion Rate -->
-  <div class="bg-white rounded-xl shadow-sm border-t-4 border-[#1D5F60] py-3 px-3.5 flex flex-col justify-between h-[120px] transition-all hover:scale-[1.01] hover:shadow-md">
+  <div class="kpi-card bg-white rounded-xl shadow-sm border-t-4 border-[#1D5F60] py-2.5 px-3.5 flex flex-col justify-between min-h-[112px] h-auto transition-all hover:scale-[1.01] hover:shadow-md">
     <div>
       <div class="flex justify-between items-center">
-        <span class="text-[9px] font-bold text-gray-400 uppercase tracking-wider">Project Completion Rate</span>
+        <span class="kpi-label font-bold text-gray-400 uppercase tracking-wider">Project Completion Rate</span>
         <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-[#1D5F60]" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
           <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
         </svg>
       </div>
-      <h2 class="text-xl font-extrabold mt-0.5 text-gray-800">
+      <h2 class="kpi-value font-extrabold mt-0.5 text-gray-800">
         <Value data={kpi_completion_rate} column=completion_rate fmt="pct1" />
       </h2>
     </div>
-    <div class="text-[9px] text-gray-400 mt-0.5 border-t border-gray-100 pt-1">Ratio of completed jobs in date range</div>
+    <div class="kpi-foot text-gray-400 mt-0.5 border-t border-gray-100 pt-1">Ratio of completed jobs in date range</div>
   </div>
 
   <!-- KPI 2: Active Projects -->
-  <div class="bg-white rounded-xl shadow-sm border-t-4 border-[#264773] py-3 px-3.5 flex flex-col justify-between h-[120px] transition-all hover:scale-[1.01] hover:shadow-md">
+  <div class="kpi-card bg-white rounded-xl shadow-sm border-t-4 border-[#264773] py-2.5 px-3.5 flex flex-col justify-between min-h-[112px] h-auto transition-all hover:scale-[1.01] hover:shadow-md">
     <div>
       <div class="flex justify-between items-center">
-        <span class="text-[9px] font-bold text-gray-400 uppercase tracking-wider">Ongoing Active Projects</span>
+        <span class="kpi-label font-bold text-gray-400 uppercase tracking-wider">Ongoing Active Projects</span>
         <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-[#264773]" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
           <path stroke-linecap="round" stroke-linejoin="round" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
         </svg>
       </div>
-      <h2 class="text-xl font-extrabold mt-0.5 text-gray-800">
+      <h2 class="kpi-value font-extrabold mt-0.5 text-gray-800">
         <Value data={kpi_active_projects} column=active_projects />
       </h2>
     </div>
-    <div class="text-[9px] text-gray-400 mt-0.5 border-t border-gray-100 pt-1">Active builds tracked in Procore</div>
+    <div class="kpi-foot text-gray-400 mt-0.5 border-t border-gray-100 pt-1">Active builds tracked in Procore</div>
   </div>
 
   <!-- KPI 3: Average Variant Catalog Price -->
-  <div class="bg-white rounded-xl shadow-sm border-t-4 border-[#7B8DA6] py-3 px-3.5 flex flex-col justify-between h-[120px] transition-all hover:scale-[1.01] hover:shadow-md">
+  <div class="kpi-card bg-white rounded-xl shadow-sm border-t-4 border-[#7B8DA6] py-2.5 px-3.5 flex flex-col justify-between min-h-[112px] h-auto transition-all hover:scale-[1.01] hover:shadow-md">
     <div>
       <div class="flex justify-between items-center">
-        <span class="text-[9px] font-bold text-gray-400 uppercase tracking-wider">Avg Variant Pricing</span>
+        <span class="kpi-label font-bold text-gray-400 uppercase tracking-wider">Avg Variant Pricing</span>
         <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-[#7B8DA6]" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
           <path stroke-linecap="round" stroke-linejoin="round" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
         </svg>
       </div>
-      <h2 class="text-xl font-extrabold mt-0.5 text-gray-800">
+      <h2 class="kpi-value font-extrabold mt-0.5 text-gray-800">
         <Value data={kpi_total_catalog_value} column=avg_price fmt=usd />
       </h2>
     </div>
-    <div class="text-[9px] text-gray-400 mt-0.5 border-t border-gray-100 pt-1">Mean price of Shopify variants</div>
+    <div class="kpi-foot text-gray-400 mt-0.5 border-t border-gray-100 pt-1">Mean price of Shopify variants</div>
   </div>
 
   <!-- KPI 4: Total Variants Registered -->
-  <div class="bg-white rounded-xl shadow-sm border-t-4 border-[#7B8DA6] py-3 px-3.5 flex flex-col justify-between h-[120px] transition-all hover:scale-[1.01] hover:shadow-md">
+  <div class="kpi-card bg-white rounded-xl shadow-sm border-t-4 border-[#7B8DA6] py-2.5 px-3.5 flex flex-col justify-between min-h-[112px] h-auto transition-all hover:scale-[1.01] hover:shadow-md">
     <div>
       <div class="flex justify-between items-center">
-        <span class="text-[9px] font-bold text-gray-400 uppercase tracking-wider">Shopify Variant Count</span>
+        <span class="kpi-label font-bold text-gray-400 uppercase tracking-wider">Shopify Variant Count</span>
         <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-[#7B8DA6]" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
           <path stroke-linecap="round" stroke-linejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
         </svg>
       </div>
-      <h2 class="text-xl font-extrabold mt-0.5 text-gray-800">
+      <h2 class="kpi-value font-extrabold mt-0.5 text-gray-800">
         <Value data={kpi_total_variants} column=total_variants />
       </h2>
     </div>
-    <div class="text-[9px] text-gray-400 mt-0.5 border-t border-gray-100 pt-1">Total unique variants registered</div>
+    <div class="kpi-foot text-gray-400 mt-0.5 border-t border-gray-100 pt-1">Total unique variants registered</div>
   </div>
 
 </div>
 
 <!-- Row 2: Capacity & Catalog Charts -->
-<div class="grid grid-cols-1 md:grid-cols-2 gap-3.5 mb-3.5">
+<div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-2.5">
   
-  <div class="bg-white p-3.5 rounded-xl shadow-sm min-h-[250px] h-auto flex flex-col justify-between">
+  <div class="bg-white p-3.5 rounded-xl shadow-sm min-h-[260px] h-auto overflow-hidden flex flex-col justify-start">
     <div class="flex items-center gap-1.5 mb-1.5">
-      <span class="font-bold text-gray-700 text-xs">Detailed Procore Projects List</span>
+      <span class="chart-title font-bold text-gray-700">Detailed Procore Projects List</span>
       <Info description="Lists individual projects managed in Procore with their numbers, names, client names, and active status." />
+      <span class="src-pill">Procore</span>
     </div>
     <DataTable data={detailed_projects} search={false} rows={5} rowNumbers={false}>
       <Column id="project_number" label="Number" />
@@ -405,10 +400,11 @@ order by average_price desc
     </DataTable>
   </div>
 
-  <div class="bg-white p-3.5 rounded-xl shadow-sm min-h-[250px] h-auto flex flex-col justify-between">
+  <div class="bg-white p-3.5 rounded-xl shadow-sm min-h-[260px] h-auto overflow-hidden flex flex-col justify-start">
     <div class="flex items-center gap-1.5 mb-1.5">
-      <span class="font-bold text-gray-700 text-xs">Shopify Average Variant Price by Vendor</span>
+      <span class="chart-title font-bold text-gray-700">Shopify Average Variant Price by Vendor</span>
       <Info description="Computes the average catalog price of all product variants registered under each Shopify vendor brand." />
+      <span class="src-pill">Shopify</span>
     </div>
     <BarChart
         data={vendor_matrix}
@@ -422,7 +418,7 @@ order by average_price desc
         labelColor="#383D40"
         labelPosition="outside"
         colorPalette={['#264773']}
-        height={175}
+        height={210}
         echartsOptions={{
             xAxis: { splitNumber: 3 },
             grid: { top: 25, bottom: 15, left: 40, right: 45 }
@@ -430,4 +426,12 @@ order by average_price desc
     />
   </div>
 
+</div>
+</div>
+
+<!-- Right 20%: Diagnostic Copilot Sidebar -->
+<div class="min-w-0 h-full">
+  <CockpitDiagnosticAiCard summaryData={cockpit_summary} pageName="Operations & Vendors" sidebar={true} />
+</div>
+</div>
 </div>

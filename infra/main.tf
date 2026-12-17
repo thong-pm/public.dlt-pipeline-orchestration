@@ -152,6 +152,10 @@ resource "google_cloud_run_v2_job" "elt_job" {
           name  = "GCS_TOKEN_BUCKET"
           value = google_storage_bucket.pipeline_vault.name
         }
+        env {
+          name  = "ENABLE_DAILY_SIMULATOR"
+          value = "true"
+        }
       }
     }
   }
