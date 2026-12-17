@@ -4,7 +4,7 @@ title: "Operations & Catalog Analytics"
 
 <script>
   import DemoDisclaimer from '$lib/DemoDisclaimer.svelte';
-  const DASHBOARD_DAY = '2026-06-15';
+  const DASHBOARD_DAY = new Date().toISOString().slice(0, 10);
 
   function formatDate(date) {
     const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -200,12 +200,12 @@ select
     coalesce(count(case when is_active = false then 1 end) * 1.0 / nullif(count(*), 0), 0) as completion_rate
 from analytics.dim_projects
 where created_at >= case
-    when '${inputs.time_filter}' = 'mtd' then date_trunc('month', '2026-06-15'::date)
-    when '${inputs.time_filter}' = 'qtd' then date_trunc('quarter', '2026-06-15'::date)
-    when '${inputs.time_filter}' = 'ytd' then date_trunc('year', '2026-06-15'::date)
+    when '${inputs.time_filter}' = 'mtd' then date_trunc('month', current_date)
+    when '${inputs.time_filter}' = 'qtd' then date_trunc('quarter', current_date)
+    when '${inputs.time_filter}' = 'ytd' then date_trunc('year', current_date)
     else '1970-01-01'::date
 end
-and created_at <= '2026-06-15'::date
+and created_at <= current_date
 ```
 
 ```sql kpi_total_catalog_value
@@ -226,12 +226,12 @@ select
     case when is_active = true then '🟢 Active' else '⚪ Completed' end as status
 from analytics.dim_projects
 where created_at >= case
-    when '${inputs.time_filter}' = 'mtd' then date_trunc('month', '2026-06-15'::date)
-    when '${inputs.time_filter}' = 'qtd' then date_trunc('quarter', '2026-06-15'::date)
-    when '${inputs.time_filter}' = 'ytd' then date_trunc('year', '2026-06-15'::date)
+    when '${inputs.time_filter}' = 'mtd' then date_trunc('month', current_date)
+    when '${inputs.time_filter}' = 'qtd' then date_trunc('quarter', current_date)
+    when '${inputs.time_filter}' = 'ytd' then date_trunc('year', current_date)
     else '1970-01-01'::date
 end
-and created_at <= '2026-06-15'::date
+and created_at <= current_date
 order by status asc, project_name asc
 ```
 
@@ -241,12 +241,12 @@ select
     avg(price) as average_price
 from analytics.dim_products
 where created_at >= case
-    when '${inputs.time_filter}' = 'mtd' then date_trunc('month', '2026-06-15'::date)
-    when '${inputs.time_filter}' = 'qtd' then date_trunc('quarter', '2026-06-15'::date)
-    when '${inputs.time_filter}' = 'ytd' then date_trunc('year', '2026-06-15'::date)
+    when '${inputs.time_filter}' = 'mtd' then date_trunc('month', current_date)
+    when '${inputs.time_filter}' = 'qtd' then date_trunc('quarter', current_date)
+    when '${inputs.time_filter}' = 'ytd' then date_trunc('year', current_date)
     else '1970-01-01'::date
 end
-and created_at <= '2026-06-15'::date
+and created_at <= current_date
 group by all
 order by average_price desc
 ```
@@ -282,7 +282,7 @@ order by average_price desc
     </div>
     
     <div style="color: #ffffff;" class="text-[8px] font-semibold bg-white/10 border border-white/20 px-2 py-0.5 rounded self-start">
-      Date snapshotted at June 2026
+      As of {formatDate(new Date(DASHBOARD_DAY + 'T00:00:00'))}
     </div>
   </div>
 

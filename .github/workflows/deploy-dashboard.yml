@@ -13,6 +13,7 @@ on:
       - 'sources/**'
       - 'runners/**'
       - 'orchestration/**'
+      - 'tests/**'
       - 'utils/**'
       - 'Dockerfile'
       - '.github/workflows/deploy-dashboard.yml'
@@ -25,8 +26,12 @@ on:
       - 'evidence_dashboard/**'
       - 'deploy/**'
       - 'scripts/**'
+      - 'tests/**'
+      - 'utils/**'
       - '.github/workflows/deploy-dashboard.yml'
   workflow_dispatch:
+  schedule:
+    - cron: '30 1 * * *'
 
 permissions:
   contents: write
@@ -86,7 +91,7 @@ jobs:
           print(f"CLOUD_RUN_JOB={job_name}")
           PYEOF
 
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ "${{ github.event_name }}" = "schedule" ]; then
             echo "dbt=true" >> "$GITHUB_OUTPUT"
             echo "copilot=true" >> "$GITHUB_OUTPUT"
             echo "job=false" >> "$GITHUB_OUTPUT"
@@ -158,6 +163,11 @@ jobs:
 
       - name: "Gate 0b: Project ID, SA Email & Loopback Binding Scan"
         run: python3 scripts/verify_security.py
+
+      - name: "Gate 0c: Python Unit Tests (Copilot Guardrails & Retry Logic)"
+        run: |
+          pip install --quiet duckdb sqlglot tenacity requests
+          python3 -m unittest discover -s tests -v
 
       - name: "Gate 1: Preflight & Backend Health Check"
         if: steps.changes.outputs.dashboard == 'true' || steps.changes.outputs.copilot == 'true'
@@ -306,6 +316,7 @@ jobs:
 
           mkdir -p sources/analytics
           printf "name: analytics\ntype: bigquery\noptions:\n  authenticator: gcloud-cli\n  project_id: ${GCP_PROJECT_ID}\n  dataset: ${BQ_DATASET}\n" > sources/analytics/connection.yaml
+          sed -i "s/dbt_prod\./${BQ_DATASET}./g" sources/analytics/*.sql
           sed -i '/^deployment:/,$d' evidence.config.yaml
           printf "\ndeployment:\n  basePath: ${BASE_PATH}\n" >> evidence.config.yaml
 

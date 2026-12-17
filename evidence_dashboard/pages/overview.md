@@ -4,7 +4,7 @@ title: "Executive Cockpit Dashboard"
 
 <script>
   import DemoDisclaimer from '$lib/DemoDisclaimer.svelte';
-  const DASHBOARD_DAY = '2026-06-15';
+  const DASHBOARD_DAY = new Date().toISOString().slice(0, 10);
 
   function formatDate(date) {
     const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -34,6 +34,19 @@ title: "Executive Cockpit Dashboard"
   let activeFilter = 'ytd';
   $: activeFilter = inputs?.time_filter || 'ytd';
   $: dateRangeText = getFormattedDateRange(activeFilter, DASHBOARD_DAY);
+
+  function getZoomRange(count) {
+    if (count <= 1) return { enabled: false, start: 0, end: 100 };
+    return {
+      enabled: true,
+      start: count > 10 ? Math.round(((count - 10) / count) * 100) : 0,
+      end: 100
+    };
+  }
+
+  $: cfZoom = getZoomRange(Array.from(monthly_cash_flow || []).length);
+  $: mfZoom = getZoomRange(Array.from(margin_fade_trend || []).length);
+  $: rfZoom = getZoomRange(Array.from(revenue_forecast_chart || []).length);
 
   function buildNavUrl(path) {
     if (!browser) return path;
@@ -264,12 +277,12 @@ select
     end as gross_profit_margin_pct,
     case 
         when sum(total_billed_revenue) > 0 
-        then coalesce(avg(sold_margin_pct), 0.45) - ((sum(total_billed_revenue) - sum(total_actual_job_costs)) / sum(total_billed_revenue))
+        then (sum(sold_margin_pct * total_billed_revenue) / sum(total_billed_revenue)) - ((sum(total_billed_revenue) - sum(total_actual_job_costs)) / sum(total_billed_revenue))
         else 0.0
     end as margin_fade_pct,
     coalesce(sum(wip_value), 0) as wip_value,
-    coalesce(sum(case when month_date = '2026-06-01' then total_ar_overdue else 0 end), 0) as total_ar_overdue,
-    coalesce(sum(case when month_date = '2026-06-01' then overdue_invoices_count else 0 end), 0) as overdue_invoices_count,
+    coalesce(sum(case when date_trunc('month', month_date) = date_trunc('month', current_date) then total_ar_overdue else 0 end), 0) as total_ar_overdue,
+    coalesce(sum(case when date_trunc('month', month_date) = date_trunc('month', current_date) then overdue_invoices_count else 0 end), 0) as overdue_invoices_count,
     coalesce(sum(stalled_deals_count), 0) as stalled_deals_count,
     coalesce(sum(stalled_deals_amount), 0) as stalled_deals_amount,
     coalesce(sum(total_booked_pipeline), 0) as total_booked_pipeline,
@@ -283,12 +296,12 @@ select
     end as backfill_share_pct
 from analytics.fct_executive_cockpit
 where month_date >= case
-    when '${inputs.time_filter}' = 'mtd' then date_trunc('month', '2026-06-15'::date)
-    when '${inputs.time_filter}' = 'qtd' then date_trunc('quarter', '2026-06-15'::date)
-    when '${inputs.time_filter}' = 'ytd' then date_trunc('year', '2026-06-15'::date)
+    when '${inputs.time_filter}' = 'mtd' then date_trunc('month', current_date)
+    when '${inputs.time_filter}' = 'qtd' then date_trunc('quarter', current_date)
+    when '${inputs.time_filter}' = 'ytd' then date_trunc('year', current_date)
     else '1970-01-01'::date
 end
-and month_date <= '2026-06-15'::date
+and month_date <= current_date
 and ('%' in ${inputs.business_unit.value} or (select null where 0) in ${inputs.business_unit.value} or cast(business_unit_id as text) in ${inputs.business_unit.value})
 and ('%' in ${inputs.region.value} or (select null where 0) in ${inputs.region.value} or cast(region_id as text) in ${inputs.region.value})
 ```
@@ -302,12 +315,12 @@ select
     sum(gross_profit_amount) as gross_profit
 from analytics.fct_executive_cockpit
 where month_date >= case
-    when '${inputs.time_filter}' = 'mtd' then date_trunc('month', '2026-06-15'::date)
-    when '${inputs.time_filter}' = 'qtd' then date_trunc('quarter', '2026-06-15'::date)
-    when '${inputs.time_filter}' = 'ytd' then date_trunc('year', '2026-06-15'::date)
+    when '${inputs.time_filter}' = 'mtd' then date_trunc('month', current_date)
+    when '${inputs.time_filter}' = 'qtd' then date_trunc('quarter', current_date)
+    when '${inputs.time_filter}' = 'ytd' then date_trunc('year', current_date)
     else '1970-01-01'::date
 end
-and date_trunc('month', month_date) <= '2026-06-01'::date
+and date_trunc('month', month_date) <= date_trunc('month', current_date)
 and ('%' in ${inputs.business_unit.value} or (select null where 0) in ${inputs.business_unit.value} or cast(business_unit_id as text) in ${inputs.business_unit.value})
 and ('%' in ${inputs.region.value} or (select null where 0) in ${inputs.region.value} or cast(region_id as text) in ${inputs.region.value})
 group by 2
@@ -318,7 +331,11 @@ order by raw_date asc
 select
     min(cast(month_date as date)) as raw_date,
     strftime(month_date, '%b %Y') as month_date,
-    avg(sold_margin_pct) as sold_margin_pct,
+    case
+        when sum(total_billed_revenue) > 0
+        then sum(sold_margin_pct * total_billed_revenue) / sum(total_billed_revenue)
+        else avg(sold_margin_pct)
+    end as sold_margin_pct,
     case 
         when sum(total_billed_revenue) > 0 
         then (sum(total_billed_revenue) - sum(total_actual_job_costs)) / sum(total_billed_revenue)
@@ -326,12 +343,12 @@ select
     end as actual_margin_pct
 from analytics.fct_executive_cockpit
 where month_date >= case
-    when '${inputs.time_filter}' = 'mtd' then date_trunc('month', '2026-06-15'::date)
-    when '${inputs.time_filter}' = 'qtd' then date_trunc('quarter', '2026-06-15'::date)
-    when '${inputs.time_filter}' = 'ytd' then date_trunc('year', '2026-06-15'::date)
+    when '${inputs.time_filter}' = 'mtd' then date_trunc('month', current_date)
+    when '${inputs.time_filter}' = 'qtd' then date_trunc('quarter', current_date)
+    when '${inputs.time_filter}' = 'ytd' then date_trunc('year', current_date)
     else '1970-01-01'::date
 end
-and date_trunc('month', month_date) <= '2026-06-01'::date
+and date_trunc('month', month_date) <= date_trunc('month', current_date)
 and ('%' in ${inputs.business_unit.value} or (select null where 0) in ${inputs.business_unit.value} or cast(business_unit_id as text) in ${inputs.business_unit.value})
 and ('%' in ${inputs.region.value} or (select null where 0) in ${inputs.region.value} or cast(region_id as text) in ${inputs.region.value})
 group by 2
@@ -346,15 +363,14 @@ select
     sum(wip_billing_schedule) as wip_billing_schedule
 from analytics.fct_executive_cockpit
 where month_date >= case
-    when '${inputs.time_filter}' = 'mtd' then date_trunc('month', '2026-06-15'::date)
-    when '${inputs.time_filter}' = 'qtd' then date_trunc('quarter', '2026-06-15'::date)
-    when '${inputs.time_filter}' = 'ytd' then date_trunc('year', '2026-06-15'::date)
+    when '${inputs.time_filter}' = 'mtd' then date_trunc('month', current_date)
+    when '${inputs.time_filter}' = 'qtd' then date_trunc('quarter', current_date)
+    when '${inputs.time_filter}' = 'ytd' then date_trunc('year', current_date)
     else '1970-01-01'::date
 end
 and month_date <= case
-    when '${inputs.time_filter}' in ('mtd', 'qtd') then '2026-06-30'::date
-    when '${inputs.time_filter}' = 'ytd' then '2026-12-31'::date
-    else '2026-12-31'::date
+    when '${inputs.time_filter}' in ('mtd', 'qtd') then (date_trunc('month', current_date) + interval '1 month' - interval '1 day')::date
+    else (date_trunc('year', current_date) + interval '1 year' - interval '1 day')::date
 end
 and ('%' in ${inputs.business_unit.value} or (select null where 0) in ${inputs.business_unit.value} or cast(business_unit_id as text) in ${inputs.business_unit.value})
 and ('%' in ${inputs.region.value} or (select null where 0) in ${inputs.region.value} or cast(region_id as text) in ${inputs.region.value})
@@ -368,9 +384,9 @@ select
     round(avg(lead_to_cash_days), 1) as avg_days
 from analytics.fct_executive_cockpit
 where month_date >= case
-    when '${inputs.time_filter}' = 'mtd' then date_trunc('month', '2026-06-15'::date)
-    when '${inputs.time_filter}' = 'qtd' then date_trunc('quarter', '2026-06-15'::date)
-    when '${inputs.time_filter}' = 'ytd' then date_trunc('year', '2026-06-15'::date)
+    when '${inputs.time_filter}' = 'mtd' then date_trunc('month', current_date)
+    when '${inputs.time_filter}' = 'qtd' then date_trunc('quarter', current_date)
+    when '${inputs.time_filter}' = 'ytd' then date_trunc('year', current_date)
     else '1970-01-01'::date
 end
 and ('%' in ${inputs.business_unit.value} or (select null where 0) in ${inputs.business_unit.value} or cast(business_unit_id as text) in ${inputs.business_unit.value})
@@ -387,7 +403,7 @@ order by avg_days desc
   <div class="flex flex-col gap-2">
     <div class="flex items-center gap-1.5">
       <span class="text-base font-extrabold text-[#0d9488]">Executive Cockpit Dashboard</span>
-      <DemoDisclaimer title="Executive Cockpit Dashboard" description="High-level financial, pipeline, and operational health metrics consolidated across ERP, CRM, and PM systems." />
+      <DemoDisclaimer title="Executive Cockpit Dashboard" description="Demo cockpit combining live SaaS sandbox records with historical backfill (~92% of revenue rows). Cash collected, target, WIP, and lead-to-cash use assumption-based dbt vars." />
     </div>
     
     <!-- Dynamic 3 Slicers: Date Range, Business Unit, Region -->
@@ -409,7 +425,7 @@ order by avg_days desc
     </div>
     
     <div style="color: #ffffff;" class="text-[8px] font-semibold bg-white/10 border border-white/20 px-2.5 py-1 rounded self-start flex items-center gap-1.5 flex-wrap">
-      <span>Snapshot: June 2026</span>
+      <span>As of {formatDate(new Date(DASHBOARD_DAY + 'T00:00:00'))}</span>
     </div>
   </div>
 
@@ -523,35 +539,21 @@ order by avg_days desc
     </div>
     <Chart
         data={monthly_cash_flow}
-        x=month_date
-        sort=false
-        xType=category
+        x=raw_date
         yFmt="[>=1000000]$#,##0.0,,\M;[>=1000]$#,##0,\K;$#,##0"
         colorPalette={['#1D5F60', '#B45309', '#0d9488']}
         height={185}
         legend=true
         echartsOptions={{
-            grid: { left: 40, right: 20, top: 25, bottom: 25, containLabel: true },
+            grid: { left: 40, right: 20, top: 25, bottom: cfZoom.enabled ? 34 : 20, containLabel: true },
             series: [
                 { stack: 'group_billed' },
                 { stack: 'group_costs' }
             ],
-            xAxis: [{ axisLabel: {
-                fontSize: 9,
-                width: 200,
-                overflow: 'none',
-                formatter: (value, index) => {
-                    const n = monthly_cash_flow.length;
-                    let label = value;
-                    if (n > 6 && typeof value === 'string') {
-                        const m = { Jan: '1', Feb: '2', Mar: '3', Apr: '4', May: '5', Jun: '6', Jul: '7', Aug: '8', Sep: '9', Oct: '10', Nov: '11', Dec: '12' };
-                        const p = value.split(' ');
-                        if (p.length === 2 && m[p[0]]) label = m[p[0]] + '-' + p[1].slice(-2);
-                    }
-                    const step = n > 24 ? 5 : n > 12 ? 3 : n >= 6 ? 2 : 1;
-                    return index % step === 0 ? label : '';
-                }
-            }}]
+            dataZoom: cfZoom.enabled ? [
+                { type: 'inside', start: cfZoom.start, end: cfZoom.end },
+                { type: 'slider', height: 12, bottom: 2, start: cfZoom.start, end: cfZoom.end, showDetail: false }
+            ] : []
         }}
     >
       <Bar y=billed_revenue name="Billed Revenue (Xero)" />
@@ -568,36 +570,22 @@ order by avg_days desc
     </div>
     <Chart
         data={margin_fade_trend}
-        x=month_date
-        sort=false
-        xType=category
+        x=raw_date
         yFmt="pct1"
         colorPalette={['#7B8DA6', '#0d9488']}
         height={185}
         legend=true
         echartsOptions={{
-            grid: { left: 40, right: 20, top: 25, bottom: 25, containLabel: true },
+            grid: { left: 40, right: 20, top: 25, bottom: mfZoom.enabled ? 34 : 20, containLabel: true },
             yAxis: { scale: true },
             series: [
                 { lineStyle: { type: 'dashed', width: 2 } },
                 { lineStyle: { type: 'solid', width: 2.5 } }
             ],
-            xAxis: [{ axisLabel: {
-                fontSize: 9,
-                width: 200,
-                overflow: 'none',
-                formatter: (value, index) => {
-                    const n = margin_fade_trend.length;
-                    let label = value;
-                    if (n > 6 && typeof value === 'string') {
-                        const m = { Jan: '1', Feb: '2', Mar: '3', Apr: '4', May: '5', Jun: '6', Jul: '7', Aug: '8', Sep: '9', Oct: '10', Nov: '11', Dec: '12' };
-                        const p = value.split(' ');
-                        if (p.length === 2 && m[p[0]]) label = m[p[0]] + '-' + p[1].slice(-2);
-                    }
-                    const step = n > 24 ? 5 : n > 12 ? 3 : n >= 6 ? 2 : 1;
-                    return index % step === 0 ? label : '';
-                }
-            }}]
+            dataZoom: mfZoom.enabled ? [
+                { type: 'inside', start: mfZoom.start, end: mfZoom.end },
+                { type: 'slider', height: 12, bottom: 2, start: mfZoom.start, end: mfZoom.end, showDetail: false }
+            ] : []
         }}
     >
       <Line y=sold_margin_pct name="Sold Margin Target" />
@@ -613,32 +601,18 @@ order by avg_days desc
     </div>
     <Chart
         data={revenue_forecast_chart}
-        x=month_date
-        sort=false
-        xType=category
+        x=raw_date
         yFmt="[>=1000000]$#,##0.0,,\M;[>=1000]$#,##0,\K;$#,##0"
         colorPalette={['#1D5F60', '#7B8DA6']}
         height={185}
         legend=true
         echartsOptions={{
             tooltip: { enterable: true, extraCssText: 'cursor: copy;' },
-            grid: { left: 40, right: 20, top: 25, bottom: 25, containLabel: true },
-            xAxis: [{ axisLabel: {
-                fontSize: 9,
-                width: 200,
-                overflow: 'none',
-                formatter: (value, index) => {
-                    const n = revenue_forecast_chart.length;
-                    let label = value;
-                    if (n > 6 && typeof value === 'string') {
-                        const m = { Jan: '1', Feb: '2', Mar: '3', Apr: '4', May: '5', Jun: '6', Jul: '7', Aug: '8', Sep: '9', Oct: '10', Nov: '11', Dec: '12' };
-                        const p = value.split(' ');
-                        if (p.length === 2 && m[p[0]]) label = m[p[0]] + '-' + p[1].slice(-2);
-                    }
-                    const step = n > 24 ? 5 : n > 12 ? 3 : n >= 6 ? 2 : 1;
-                    return index % step === 0 ? label : '';
-                }
-            }}]
+            grid: { left: 40, right: 20, top: 25, bottom: rfZoom.enabled ? 34 : 20, containLabel: true },
+            dataZoom: rfZoom.enabled ? [
+                { type: 'inside', start: rfZoom.start, end: rfZoom.end },
+                { type: 'slider', height: 12, bottom: 2, start: rfZoom.start, end: rfZoom.end, showDetail: false }
+            ] : []
         }}
     >
       <Bar y=weighted_pipeline name="Weighted Pipeline (HubSpot)" stack="forecast" />

@@ -25,12 +25,16 @@ api_retry = retry(
     reraise=True
 )
 
-@api_retry
-def retrying_get(*args, **kwargs):
-    """Wrapper around requests.get that automatically retries 429 rate limits and 5xx errors."""
-    res = requests.get(*args, **kwargs)
+def _parse_retry_after(header_value, default: int = 3) -> int:
+    try:
+        return max(0, int(header_value))
+    except (TypeError, ValueError):
+        return default
+
+
+def _handle_response(res: requests.Response) -> requests.Response:
     if res.status_code == 429:
-        retry_after = int(res.headers.get("Retry-After", 3))
+        retry_after = _parse_retry_after(res.headers.get("Retry-After", 3))
         print(f"⚠️ [Rate Limit 429] Sleeping for {retry_after}s before retrying request...")
         time.sleep(retry_after)
         res.raise_for_status()
@@ -38,15 +42,14 @@ def retrying_get(*args, **kwargs):
         res.raise_for_status()
     return res
 
+
+@api_retry
+def retrying_get(*args, **kwargs):
+    """Wrapper around requests.get that automatically retries 429 rate limits and 5xx errors."""
+    return _handle_response(requests.get(*args, **kwargs))
+
+
 @api_retry
 def retrying_post(*args, **kwargs):
     """Wrapper around requests.post that automatically retries 429 rate limits and 5xx errors."""
-    res = requests.post(*args, **kwargs)
-    if res.status_code == 429:
-        retry_after = int(res.headers.get("Retry-After", 3))
-        print(f"⚠️ [Rate Limit 429] Sleeping for {retry_after}s before retrying request...")
-        time.sleep(retry_after)
-        res.raise_for_status()
-    elif res.status_code >= 500:
-        res.raise_for_status()
-    return res
+    return _handle_response(requests.post(*args, **kwargs))
