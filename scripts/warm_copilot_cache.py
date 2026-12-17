@@ -37,25 +37,29 @@ def warm_cache() -> None:
         "Feel free to reach out for inquiries regarding automated ELT pipelines, dbt modeling, and modern data architecture."
     )
 
+    today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+
     # 2. Signal 1: Xero Overdue Invoice
     try:
         q_xero = """
         SELECT invoice_number, contact_name, amount_due, due_date, invoice_status
         FROM `stg_xero__invoices`
         WHERE amount_due > 0
+          AND invoice_status = 'AUTHORISED'
+          AND DATE(due_date) < CURRENT_DATE()
         ORDER BY amount_due DESC
         LIMIT 1
         """
         rows = list(client.query(q_xero, job_config=job_cfg).result())
         if rows:
             r = rows[0]
-            due_str = str(r.due_date) if r.due_date else "2026-05-15"
+            due_str = str(r.due_date) if r.due_date else today_str
             presets["xero_overdue"] = (
                 f"Based on Xero billing records in the data warehouse:\n"
                 f"- **Customer**: {r.contact_name}\n"
                 f"- **Invoice ID**: {r.invoice_number}\n"
                 f"- **Overdue Amount**: ${r.amount_due:,.2f}\n"
-                f"- **Due Date**: {due_str} (Overdue relative to reference snapshot 2026-06-15)\n"
+                f"- **Due Date**: {due_str} (Overdue as of {today_str})\n"
                 f"- **Status**: {r.invoice_status}\n\n"
                 f"Recommendation: Prompt the account receivable team to follow up on the outstanding balance."
             )
@@ -69,7 +73,8 @@ def warm_cache() -> None:
         q_stalled = """
         SELECT deal_name, amount, deal_stage
         FROM `fct_pipeline`
-        WHERE deal_stage NOT IN ('Closed Won', 'Closed Lost')
+        WHERE LOWER(deal_stage) NOT IN ('closedwon', 'closedlost', 'closed won', 'closed lost')
+          AND DATE(closed_at) < CURRENT_DATE()
         ORDER BY amount DESC
         LIMIT 5
         """
@@ -94,11 +99,12 @@ def warm_cache() -> None:
     except Exception as e:
         print(f"Warning: Failed to fetch HubSpot stalled deals: {e}")
 
-    # 4. Signal 3: Procore WIP Backlog by BU
+    # 4. Signal 3: Procore WIP Backlog by BU (YTD)
     try:
         q_wip = """
         SELECT business_unit, round(sum(wip_value), 2) as unbilled_wip
         FROM `fct_executive_cockpit`
+        WHERE EXTRACT(YEAR FROM month_date) = EXTRACT(YEAR FROM CURRENT_DATE())
         GROUP BY 1
         ORDER BY 2 DESC
         """
@@ -113,37 +119,50 @@ def warm_cache() -> None:
             
             bu_list = "\n".join(lines)
             presets["procore_backlog"] = (
-                f"Unbilled project delivery backlog broken down by business unit:\n"
+                f"YTD unbilled project delivery backlog broken down by business unit:\n"
                 f"{bu_list}\n\n"
-                f"**Total Unbilled WIP Backlog**: ${total_wip:,.0f}. Active projects are tracking within agreed construction milestones."
+                f"**Total YTD Unbilled WIP Backlog**: ${total_wip:,.0f}. Active projects are tracking within agreed construction milestones."
             )
         else:
             presets["procore_backlog"] = "No active unbilled WIP backlog recorded in project delivery mart."
     except Exception as e:
         print(f"Warning: Failed to fetch WIP backlog by BU: {e}")
 
-    # 5. Suggested 1: Top Revenue Drivers
+    # 5. Suggested 1: Top Revenue Drivers (YTD)
     try:
         q_rev = """
         SELECT business_unit, round(sum(total_billed_revenue), 2) as rev
         FROM `fct_executive_cockpit`
+        WHERE EXTRACT(YEAR FROM month_date) = EXTRACT(YEAR FROM CURRENT_DATE())
         GROUP BY 1
         ORDER BY 2 DESC
         """
+        q_reg = """
+        SELECT region, round(sum(total_billed_revenue), 2) as rev
+        FROM `fct_executive_cockpit`
+        WHERE EXTRACT(YEAR FROM month_date) = EXTRACT(YEAR FROM CURRENT_DATE())
+        GROUP BY 1
+        ORDER BY 2 DESC
+        LIMIT 2
+        """
         rows = list(client.query(q_rev, job_config=job_cfg).result())
+        reg_rows = list(client.query(q_reg, job_config=job_cfg).result())
         if rows:
             total_rev = sum(float(r.rev or 0) for r in rows)
             lines = []
             for r in rows:
                 amt = float(r.rev or 0)
                 pct = (amt / total_rev * 100) if total_rev > 0 else 0
-                lines.append(f"- **{r.business_unit}**: ${amt:,.0f} ({pct:.1f}% of total billed revenue)")
-            
+                lines.append(f"- **{r.business_unit}**: ${amt:,.0f} ({pct:.1f}% of YTD billed revenue)")
+
+            top_bu = rows[0].business_unit
+            top_regions = " and ".join(r.region for r in reg_rows if r.region)
+            region_note = f" across {top_regions}" if top_regions else ""
             bu_list = "\n".join(lines)
             presets["top_revenue"] = (
-                f"Top revenue drivers across business units and product categories:\n"
+                f"Top YTD revenue drivers across business units:\n"
                 f"{bu_list}\n\n"
-                f"**Total Billed Revenue**: ${total_rev:,.0f}. Primary growth driver is commercial contract delivery across North America and EMEA."
+                f"**Total YTD Billed Revenue**: ${total_rev:,.0f}. Leading segment is {top_bu}{region_note}."
             )
         else:
             presets["top_revenue"] = "No revenue records found."

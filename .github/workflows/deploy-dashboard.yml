@@ -285,17 +285,18 @@ jobs:
           " || true
           fi
 
-      - name: "Sync AI Copilot DuckDB, Preset Cache & Deploy Cloud Function (main only)"
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && (steps.changes.outputs.copilot == 'true' || steps.changes.outputs.dbt == 'true')
+      - name: "Sync AI Copilot DuckDB, Preset Cache & Deploy Cloud Function (dry-run on dev, deploy on main)"
+        if: steps.changes.outputs.copilot == 'true' || steps.changes.outputs.dbt == 'true'
         env:
-          BIGQUERY_DATASET: dbt_prod
+          BIGQUERY_DATASET: ${{ env.BQ_DATASET }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
           python scripts/export_copilot_duckdb.py
           python scripts/warm_copilot_cache.py
 
-          if [ -n "${GCS_TOKEN_BUCKET:-}" ]; then
-            python3 -c "
+          if [ "${{ github.event_name }}" != "pull_request" ] && [ "${{ github.ref }}" = "refs/heads/main" ]; then
+            if [ -n "${GCS_TOKEN_BUCKET:-}" ]; then
+              python3 -c "
           import os
           from google.cloud import storage
           bucket = storage.Client().bucket(os.environ['GCS_TOKEN_BUCKET'])
@@ -303,31 +304,34 @@ jobs:
           bucket.blob('copilot/copilot_preset_cache.json').upload_from_filename('deploy/gcp/chat_proxy/copilot_preset_cache.json')
           print('Uploaded Copilot artifacts to GCS.')
           " || true
-          fi
-
-          if [ "${{ steps.changes.outputs.copilot }}" = "true" ]; then
-            ENV_VARS="GCP_PROJECT_ID=${GCP_PROJECT_ID},BIGQUERY_DATASET=dbt_prod"
-            if [ -n "${GCS_TOKEN_BUCKET:-}" ]; then
-              ENV_VARS="${ENV_VARS},GCS_TOKEN_BUCKET=${GCS_TOKEN_BUCKET}"
-            fi
-            if [ -n "${GEMINI_API_KEY:-}" ]; then
-              ENV_VARS="${ENV_VARS},GEMINI_API_KEY=${GEMINI_API_KEY}"
             fi
 
-            gcloud functions deploy cockpit-ai-chat \
-              --gen2 \
-              --project="${GCP_PROJECT_ID}" \
-              --region="${GCP_REGION}" \
-              --runtime=python311 \
-              --source=deploy/gcp/chat_proxy \
-              --entry-point=chat_handler \
-              --trigger-http \
-              --allow-unauthenticated \
-              --service-account="${GCP_SA_EMAIL}" \
-              --update-env-vars="${ENV_VARS}" \
-              --memory=512Mi \
-              --timeout=60s \
-              --max-instances=5
+            if [ "${{ steps.changes.outputs.copilot }}" = "true" ]; then
+              ENV_VARS="GCP_PROJECT_ID=${GCP_PROJECT_ID},BIGQUERY_DATASET=dbt_prod"
+              if [ -n "${GCS_TOKEN_BUCKET:-}" ]; then
+                ENV_VARS="${ENV_VARS},GCS_TOKEN_BUCKET=${GCS_TOKEN_BUCKET}"
+              fi
+              if [ -n "${GEMINI_API_KEY:-}" ]; then
+                ENV_VARS="${ENV_VARS},GEMINI_API_KEY=${GEMINI_API_KEY}"
+              fi
+
+              gcloud functions deploy cockpit-ai-chat \
+                --gen2 \
+                --project="${GCP_PROJECT_ID}" \
+                --region="${GCP_REGION}" \
+                --runtime=python311 \
+                --source=deploy/gcp/chat_proxy \
+                --entry-point=chat_handler \
+                --trigger-http \
+                --allow-unauthenticated \
+                --service-account="${GCP_SA_EMAIL}" \
+                --update-env-vars="${ENV_VARS}" \
+                --memory=512Mi \
+                --timeout=60s \
+                --max-instances=5
+            fi
+          else
+            echo "Dry-run verified against ${BIGQUERY_DATASET} (GCS upload & Cloud Function deploy skipped outside main)."
           fi
 
       - name: "Gate 3: URL Routing Tests & Evidence Build"
