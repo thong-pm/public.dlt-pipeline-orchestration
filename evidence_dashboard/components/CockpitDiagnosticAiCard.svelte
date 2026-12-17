@@ -222,7 +222,7 @@
   }
 </script>
 
-<div class={sidebar ? 'relative w-full h-full font-sans overflow-hidden box-border' : 'relative w-full max-w-full md:w-[380px] font-sans'}>
+<div class={sidebar ? 'relative w-full h-full font-sans box-border' : 'relative w-full max-w-full md:w-[380px] font-sans'}>
   <!-- Always-Visible Embedded Cockpit Diagnostic Card -->
   <div class={sidebar
     ? 'bg-white rounded-xl shadow-sm border-t-4 border-[#0d9488] p-4 h-full w-full flex flex-col justify-between transition-all overflow-hidden box-border'
