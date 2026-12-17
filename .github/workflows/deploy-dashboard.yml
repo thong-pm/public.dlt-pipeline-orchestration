@@ -16,6 +16,8 @@ on:
       - 'tests/**'
       - 'utils/**'
       - 'Dockerfile'
+      - 'pyproject.toml'
+      - 'poetry.lock'
       - '.github/workflows/deploy-dashboard.yml'
   pull_request:
     branches:
@@ -26,8 +28,14 @@ on:
       - 'evidence_dashboard/**'
       - 'deploy/**'
       - 'scripts/**'
+      - 'sources/**'
+      - 'runners/**'
+      - 'orchestration/**'
       - 'tests/**'
       - 'utils/**'
+      - 'Dockerfile'
+      - 'pyproject.toml'
+      - 'poetry.lock'
       - '.github/workflows/deploy-dashboard.yml'
   workflow_dispatch:
   schedule:
@@ -125,7 +133,7 @@ jobs:
           if echo "$DIFF_FILES" | grep -qE '^(deploy/gcp/chat_proxy/|scripts/.*copilot.*\.py)'; then
             COPILOT_CHANGED="true"
           fi
-          if echo "$DIFF_FILES" | grep -qE '^(sources/|runners/|orchestration/|utils/|Dockerfile|pyproject\.toml)'; then
+          if echo "$DIFF_FILES" | grep -qE '^(sources/|runners/|orchestration/|utils/|Dockerfile|pyproject\.toml|poetry\.lock|scripts/simulate_daily_saas\.py)'; then
             JOB_CHANGED="true"
           fi
           if echo "$DIFF_FILES" | grep -qE '^(evidence_dashboard/|\.github/workflows/deploy-dashboard\.yml)'; then
@@ -151,23 +159,43 @@ jobs:
           credentials_json: ${{ secrets.GCP_SA_KEY }}
           export_environment_variables: true
 
-      - name: Setup Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-
       - name: "Gate 0a: Secret Scanning (Gitleaks)"
         uses: gitleaks/gitleaks-action@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Cache Poetry Virtualenv
+        id: cache-venv
+        uses: actions/cache@v4
+        with:
+          path: .venv
+          key: venv-${{ runner.os }}-py3.12-${{ hashFiles('poetry.lock') }}
+
+      - name: Install Python Dependencies (Poetry)
+        run: |
+          if [ ! -x ".venv/bin/python" ] || ! .venv/bin/python -c "import sys" >/dev/null 2>&1; then
+            rm -rf .venv
+            pip install --quiet poetry==2.4.1
+            poetry config virtualenvs.in-project true
+            poetry install --only main --no-interaction --no-ansi --no-root
+          fi
+          echo "${PWD}/.venv/bin" >> "$GITHUB_PATH"
+
       - name: "Gate 0b: Project ID, SA Email & Loopback Binding Scan"
         run: python3 scripts/verify_security.py
 
-      - name: "Gate 0c: Python Unit Tests (Copilot Guardrails & Retry Logic)"
+      - name: "Gate 0c: Python Unit Tests & Dagster Asset Graph"
+        env:
+          DAGSTER_TARGET: ${{ env.DBT_TARGET }}
+          DBT_BIGQUERY_DATASET: ${{ env.BQ_DATASET }}
         run: |
-          pip install --quiet duckdb sqlglot tenacity requests
           python3 -m unittest discover -s tests -v
+          python3 -c "from orchestration.definitions import defs; assets = list(defs.resolve_asset_graph().get_all_asset_keys()); job = defs.resolve_job_def('prod_pipeline_job'); print(f'✓ Dagster graph OK: {len(assets)} assets, job={job.name}')"
 
       - name: "Gate 1: Preflight & Backend Health Check"
         if: steps.changes.outputs.dashboard == 'true' || steps.changes.outputs.copilot == 'true'
@@ -227,7 +255,6 @@ jobs:
         env:
           DBT_BIGQUERY_DATASET: ${{ env.BQ_DATASET }}
         run: |
-          pip install --quiet dbt-core dbt-bigquery google-cloud-storage
           cd dbt_transform
           dbt deps --profiles-dir .
 
@@ -264,7 +291,6 @@ jobs:
           BIGQUERY_DATASET: dbt_prod
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
-          pip install --quiet pandas pyarrow google-cloud-storage -r deploy/gcp/chat_proxy/requirements.txt
           python scripts/export_copilot_duckdb.py
           python scripts/warm_copilot_cache.py
 
