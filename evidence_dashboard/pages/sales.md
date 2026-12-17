@@ -1,5 +1,10 @@
 ---
 title: "Sales & Win-Loss Analysis"
+full_width: true
+sidebar: never
+hide_toc: true
+hide_header: true
+hide_breadcrumbs: true
 ---
 
 <script>
@@ -99,7 +104,6 @@ title: "Sales & Win-Loss Analysis"
   :global(h1) { display: none !important; }
   
   /* Hide the default Svelte breadcrumbs / Home link at the top of the page */
-  :global(main > :first-child) { display: none !important; }
   :global(.breadcrumbs), :global(.breadcrumb) { display: none !important; }
   
   :global(.over-container), :global([class*="over-container"]) {
@@ -113,7 +117,7 @@ title: "Sales & Win-Loss Analysis"
   
   /* Set global background and text colors */
   :global(body) { 
-    background-color: #05070b !important; 
+    background-color: #0b111c !important; 
     overflow-y: auto !important; 
   }
 
@@ -123,20 +127,39 @@ title: "Sales & Win-Loss Analysis"
     }
   }
   
-  :global(main) { 
-    background-color: #05070b !important; 
-    max-width: 1280px !important; /* Virtual Width Target */
-    margin: 0 auto !important;
-    padding: 0.5rem 0.75rem 1rem 0.75rem !important;
+  :global(div[data-sveltekit-preload-data] > div.max-w-full) {
+    padding-left: 0 !important;
+    padding-right: 0 !important;
   }
 
-  @media (min-width: 640px) {
-    :global(main) {
-      padding: 0.75rem 1.5rem 1.25rem 1.5rem !important; /* Top: 12px, Bottom: 20px buffer */
+  :global(main) { 
+    background-color: #0b111c !important; 
+    max-width: 100% !important; 
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  .cockpit-shell {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    box-sizing: border-box;
+  }
+
+  @media (min-width: 1200px) {
+    .cockpit-shell {
+      min-height: 100vh;
     }
   }
 
   /* Thin white border outline for all cards */
+  :global(.kpi-card) { container-type: inline-size; }
+  :global(.kpi-label) { font-size: clamp(10px, 0.65vw, 11.5px) !important; }
+  :global(.kpi-value) { font-size: clamp(20px, 1.4vw, 26px) !important; }
+  :global(.kpi-foot) { font-size: clamp(10px, 0.62vw, 11.5px) !important; }
+  :global(.chart-title) { font-size: clamp(12px, 0.78vw, 14px) !important; }
+  :global(.src-pill) { font-size: 10px; font-weight: 700; padding: 0.1rem 0.45rem; border-radius: 999px; background: #f1f5f9; color: #64748b; white-space: nowrap; }
+
   :global(.bg-white) {
     outline: 1px solid rgba(255, 255, 255, 0.35) !important;
   }
@@ -306,151 +329,124 @@ group by 1
 order by pipeline_value desc
 ```
 
+```sql cockpit_summary
+select
+    coalesce(sum(case when date_trunc('month', month_date) = date_trunc('month', current_date) then total_ar_overdue else 0 end), 0) as total_ar_overdue,
+    coalesce(sum(case when date_trunc('month', month_date) = date_trunc('month', current_date) then overdue_invoices_count else 0 end), 0) as overdue_invoices_count,
+    coalesce(sum(stalled_deals_count), 0) as stalled_deals_count,
+    coalesce(sum(stalled_deals_amount), 0) as stalled_deals_amount,
+    coalesce(sum(wip_value), 0) as wip_value
+from analytics.fct_executive_cockpit
+where month_date >= case
+    when '${inputs.time_filter}' = 'mtd' then date_trunc('month', current_date)
+    when '${inputs.time_filter}' = 'qtd' then date_trunc('quarter', current_date)
+    when '${inputs.time_filter}' = 'ytd' then date_trunc('year', current_date)
+    else '1970-01-01'::date
+end
+and month_date <= current_date
+and ('%' in ${inputs.business_unit.value} or (select null where 0) in ${inputs.business_unit.value} or cast(business_unit_id as text) in ${inputs.business_unit.value})
+and ('%' in ${inputs.region.value} or (select null where 0) in ${inputs.region.value} or cast(region_id as text) in ${inputs.region.value})
+```
+
 <!-- UI Layout -->
 
-<DashboardHeader activePage="sales" {buildNavUrl} />
-
-<div class="flex flex-col md:flex-row justify-between items-start gap-4 mb-3.5">
-  <!-- Left Side: Title & Filter Controls -->
-  <div class="flex flex-col gap-2">
-    <div class="flex items-center gap-1.5">
-      <span class="text-base font-extrabold text-[#0d9488]">Sales Pipeline Deep-Dive</span>
-      <DemoDisclaimer title="Sales Pipeline Deep-Dive" description="HubSpot deal velocity, stage progression, pipeline aging, and historical win-loss drivers." />
-    </div>
-    
-    <!-- Dynamic 3 Slicers: Date Range, Business Unit, Region -->
-    <div class="flex flex-wrap items-start gap-3">
-      <!-- Date Slicer Column: ButtonGroup + Date Range Display ALWAYS BELOW -->
-      <div class="flex flex-col gap-1">
-        <GlobalSingleSelect name="time_filter" defaultValue="ytd" />
-
-        <div class="text-[9px] text-gray-500 font-semibold bg-white shadow-sm border border-gray-200 px-2 py-0.5 rounded flex items-center gap-1.5 w-max">
-          <span class="text-gray-400">📅</span> {dateRangeText}
-        </div>
-      </div>
-      
-      <!-- Bound dynamically to SQL queries bu_list and region_list -->
-      <div class="flex flex-wrap items-center gap-2">
-        <GlobalMultiSelect name="business_unit" title="Business Unit" data={bu_list} valueColumn="business_unit_id" labelColumn="business_unit" />
-        <GlobalMultiSelect name="region" title="Region" data={region_list} valueColumn="region_id" labelColumn="region" />
-      </div>
-    </div>
-    
-    <div style="color: #ffffff;" class="text-[8px] font-semibold bg-white/10 border border-white/20 px-2 py-0.5 rounded self-start">
-      As of {formatDate(new Date(DASHBOARD_DAY + 'T00:00:00'))}
-    </div>
+<div class="cockpit-shell">
+<DashboardHeader activePage="sales" compact={true} {buildNavUrl}>
+  <div class="flex items-center gap-1.5">
+    <span class="text-xs font-medium text-slate-300">Sales Pipeline Deep-Dive</span>
+    <DemoDisclaimer title="Sales Pipeline Deep-Dive" description="HubSpot deal velocity, stage progression, pipeline aging, and historical win-loss drivers." />
   </div>
-
-  <!-- Right Side: Sales Insights Card (Locked height to prevent layout push) -->
-  <div class="flex flex-col items-end self-stretch md:self-auto">
-    <div class="bg-white rounded-xl shadow-sm border-t-4 border-[#B45309] px-3.5 py-2 w-full md:w-[320px] min-h-[75px] h-auto flex flex-col justify-between text-[9px]">
-      <div class="font-bold uppercase tracking-wider text-gray-500 text-[8px] flex items-center gap-1">
-        <span>💡</span> Sales Insights
-      </div>
-      <div class="flex flex-col gap-0.5 text-gray-500 leading-tight">
-        {#if kpi_win_rate[0]?.win_rate && kpi_win_rate[0]?.win_rate < 0.25}
-          <div class="flex items-start gap-1">
-            <span class="text-amber-600 font-bold">✦</span>
-            <span>Win rate is low (<Value data={kpi_win_rate} column=win_rate fmt="pct0" /> vs 25% target)</span>
-          </div>
-        {:else}
-          <div class="flex items-start gap-1">
-            <span class="text-teal-600 font-bold">✦</span>
-            <span>Win rate is healthy (<Value data={kpi_win_rate} column=win_rate fmt="pct0" />)</span>
-          </div>
-        {/if}
-        {#if kpi_top_client_concentration[0]?.max_concentration && kpi_top_client_concentration[0]?.max_concentration > 0.50}
-          <div class="flex items-start gap-1">
-            <span class="text-amber-600 font-bold">✦</span>
-            <span>High concentration (<Value data={kpi_top_client_concentration} column=max_concentration fmt="pct0" /> of pipeline)</span>
-          </div>
-        {:else}
-          <div class="flex items-start gap-1">
-            <span class="text-teal-600 font-bold">✦</span>
-            <span>Client concentration is balanced</span>
-          </div>
-        {/if}
-      </div>
+  <div slot="filters" class="flex flex-wrap items-center gap-2">
+    <GlobalSingleSelect name="time_filter" defaultValue="ytd" />
+    <div class="text-[10px] text-slate-200 font-semibold bg-slate-800/80 border border-slate-700/70 px-2.5 py-1 rounded-md flex items-center gap-1.5 whitespace-nowrap">
+      <span class="text-slate-400">📅</span> {dateRangeText}
     </div>
+    <GlobalMultiSelect name="business_unit" title="Business Unit" data={bu_list} valueColumn="business_unit_id" labelColumn="business_unit" />
+    <GlobalMultiSelect name="region" title="Region" data={region_list} valueColumn="region_id" labelColumn="region" />
   </div>
-</div>
+</DashboardHeader>
+
+<!-- Main 80/20 Split: Left Analytics (80%) | Right Diagnostic Copilot (20%) -->
+<div class="grid grid-cols-1 lg:grid-cols-[4fr_1fr] gap-5 flex-1 min-h-0" style="padding: 1.75rem 3.5rem 2.25rem 3.5rem;">
+<div class="flex flex-col gap-4 min-w-0">
 
 <!-- Row 1: Sales KPIs -->
-<div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3.5 mb-3.5">
+<div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
   
   <!-- KPI 1: Win Rate -->
-  <div class="bg-white rounded-xl shadow-sm border-t-4 border-[#1D5F60] py-3 px-3.5 flex flex-col justify-between h-[120px] transition-all hover:scale-[1.01] hover:shadow-md">
+  <div class="kpi-card bg-white rounded-xl shadow-sm border-t-4 border-[#1D5F60] py-2.5 px-3.5 flex flex-col justify-between min-h-[112px] h-auto transition-all hover:scale-[1.01] hover:shadow-md">
     <div>
       <div class="flex justify-between items-center">
-        <span class="text-[9px] font-bold text-gray-400 uppercase tracking-wider">Pipeline Win Rate</span>
+        <span class="kpi-label font-bold text-gray-400 uppercase tracking-wider">Pipeline Win Rate</span>
         <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-[#1D5F60]" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
           <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
         </svg>
       </div>
-      <h2 class="text-xl font-extrabold mt-0.5 text-gray-800">
+      <h2 class="kpi-value font-extrabold mt-0.5 text-gray-800">
         <Value data={kpi_win_rate} column=win_rate fmt="pct1" />
       </h2>
     </div>
-    <div class="text-[9px] text-gray-400 mt-0.5 border-t border-gray-100 pt-1">Closed Won vs. Closed Lost count</div>
+    <div class="kpi-foot text-gray-400 mt-0.5 border-t border-gray-100 pt-1">Closed Won vs. Closed Lost count</div>
   </div>
 
   <!-- KPI 2: Lost Opportunity Value -->
-  <div class="bg-white rounded-xl shadow-sm border-t-4 border-[#264773] py-3 px-3.5 flex flex-col justify-between h-[120px] transition-all hover:scale-[1.01] hover:shadow-md">
+  <div class="kpi-card bg-white rounded-xl shadow-sm border-t-4 border-[#264773] py-2.5 px-3.5 flex flex-col justify-between min-h-[112px] h-auto transition-all hover:scale-[1.01] hover:shadow-md">
     <div>
       <div class="flex justify-between items-center">
-        <span class="text-[9px] font-bold text-gray-400 uppercase tracking-wider">Lost Opportunity Value</span>
+        <span class="kpi-label font-bold text-gray-400 uppercase tracking-wider">Lost Opportunity Value</span>
         <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-[#264773]" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
           <path stroke-linecap="round" stroke-linejoin="round" d="M15 12H9m12 0a9 9 0 11-18 0 9 9 0 0118 0z" />
         </svg>
       </div>
-      <h2 class="text-xl font-extrabold mt-0.5 text-gray-800">
+      <h2 class="kpi-value font-extrabold mt-0.5 text-gray-800">
         <Value data={kpi_lost_value} column=lost_value fmt=usd />
       </h2>
     </div>
-    <div class="text-[9px] text-gray-400 mt-0.5 border-t border-gray-100 pt-1">Sum of HubSpot deal amounts marked as 'Closed Lost'</div>
+    <div class="kpi-foot text-gray-400 mt-0.5 border-t border-gray-100 pt-1">Sum of HubSpot deal amounts marked as 'Closed Lost'</div>
   </div>
 
   <!-- KPI 3: Open Deals in Funnel -->
-  <div class="bg-white rounded-xl shadow-sm border-t-4 border-[#7B8DA6] py-3 px-3.5 flex flex-col justify-between h-[120px] transition-all hover:scale-[1.01] hover:shadow-md">
+  <div class="kpi-card bg-white rounded-xl shadow-sm border-t-4 border-[#7B8DA6] py-2.5 px-3.5 flex flex-col justify-between min-h-[112px] h-auto transition-all hover:scale-[1.01] hover:shadow-md">
     <div>
       <div class="flex justify-between items-center">
-        <span class="text-[9px] font-bold text-gray-400 uppercase tracking-wider">Open Deals in Funnel</span>
+        <span class="kpi-label font-bold text-gray-400 uppercase tracking-wider">Open Deals in Funnel</span>
         <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-[#7B8DA6]" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
           <path stroke-linecap="round" stroke-linejoin="round" d="M21 13.255A23.931 23.931 0 0112 15c-3.183 0-6.22-.62-9-1.745M16 6V4a2 2 0 00-2-2h-4a2 2 0 00-2 2v2m4 6h.01M5 20h14a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
         </svg>
       </div>
-      <h2 class="text-xl font-extrabold mt-0.5 text-gray-800">
+      <h2 class="kpi-value font-extrabold mt-0.5 text-gray-800">
         <Value data={kpi_open_deals} column=open_deals_count />
       </h2>
     </div>
-    <div class="text-[9px] text-gray-400 mt-0.5 border-t border-gray-100 pt-1">Active prospects in pipeline</div>
+    <div class="kpi-foot text-gray-400 mt-0.5 border-t border-gray-100 pt-1">Active prospects in pipeline</div>
   </div>
 
   <!-- KPI 4: Top Customer Concentration -->
-  <div class="bg-white rounded-xl shadow-sm border-t-4 border-[#7B8DA6] py-3 px-3.5 flex flex-col justify-between h-[120px] transition-all hover:scale-[1.01] hover:shadow-md">
+  <div class="kpi-card bg-white rounded-xl shadow-sm border-t-4 border-[#7B8DA6] py-2.5 px-3.5 flex flex-col justify-between min-h-[112px] h-auto transition-all hover:scale-[1.01] hover:shadow-md">
     <div>
       <div class="flex justify-between items-center">
-        <span class="text-[9px] font-bold text-gray-400 uppercase tracking-wider">Max Client Concentration</span>
+        <span class="kpi-label font-bold text-gray-400 uppercase tracking-wider">Max Client Concentration</span>
         <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-[#7B8DA6]" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
           <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
         </svg>
       </div>
-      <h2 class="text-xl font-extrabold mt-0.5 text-gray-800">
+      <h2 class="kpi-value font-extrabold mt-0.5 text-gray-800">
         <Value data={kpi_top_client_concentration} column=max_concentration fmt="pct0" />
       </h2>
     </div>
-    <div class="text-[9px] text-gray-400 mt-0.5 border-t border-gray-100 pt-1">Largest client's share of pipeline</div>
+    <div class="kpi-foot text-gray-400 mt-0.5 border-t border-gray-100 pt-1">Largest client's share of pipeline</div>
   </div>
 
 </div>
 
 <!-- Row 2: Sales Charts -->
-<div class="grid grid-cols-1 md:grid-cols-2 gap-3.5 mb-3.5">
+<div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-2.5">
   
-  <div class="bg-white p-3.5 rounded-xl shadow-sm min-h-[250px] h-auto flex flex-col justify-between">
+  <div class="bg-white p-3.5 rounded-xl shadow-sm min-h-[260px] h-auto overflow-hidden flex flex-col justify-start">
     <div class="flex items-center gap-1.5 mb-1">
-      <span class="font-bold text-gray-700 text-xs">CRM Closed Won/Lost Reason Breakdown</span>
+      <span class="chart-title font-bold text-gray-700">CRM Closed Won/Lost Reason Breakdown</span>
       <Info description="Compares reasons for deals won or lost to understand competitor performance and pricing issues." />
+      <span class="src-pill">HubSpot</span>
     </div>
     <BarChart
         data={win_loss_reasons}
@@ -466,7 +462,7 @@ order by pipeline_value desc
         labelPosition="inside"
         colorPalette={['#1D5F60', '#7B8DA6']}
         seriesOrder={['Closed Won', 'Closed Lost']}
-        height={175}
+        height={210}
         legend=true
         echartsOptions={{
             grid: { top: 38, bottom: 20, left: 40, right: 40, containLabel: true },
@@ -485,10 +481,11 @@ order by pipeline_value desc
     />
   </div>
 
-  <div class="bg-white p-3.5 rounded-xl shadow-sm min-h-[250px] h-auto flex flex-col justify-between">
+  <div class="bg-white p-3.5 rounded-xl shadow-sm min-h-[260px] h-auto overflow-hidden flex flex-col justify-start">
     <div class="flex items-center gap-1.5 mb-1">
-      <span class="font-bold text-gray-700 text-xs">Open Pipeline Value by Corporate Client</span>
+      <span class="chart-title font-bold text-gray-700">Open Pipeline Value by Corporate Client</span>
       <Info description="Breakdown of open pipeline amounts by customer to identify key account values." />
+      <span class="src-pill">HubSpot</span>
     </div>
     <BarChart
         data={client_pipeline_share}
@@ -502,7 +499,7 @@ order by pipeline_value desc
         labelColor="#383D40"
         labelPosition="outside"
         colorPalette={['#264773']}
-        height={175}
+        height={210}
         echartsOptions={{
             tooltip: { enterable: true, extraCssText: 'cursor: copy;' },
             grid: { top: 15, bottom: 25, left: 35, right: 45, containLabel: true },
@@ -537,4 +534,12 @@ order by pipeline_value desc
     />
   </div>
 
+</div>
+</div>
+
+<!-- Right 20%: Diagnostic Copilot Sidebar -->
+<div class="min-w-0 h-full">
+  <CockpitDiagnosticAiCard summaryData={cockpit_summary} pageName="Sales & Win-Loss" sidebar={true} />
+</div>
+</div>
 </div>

@@ -1,9 +1,15 @@
 ---
 title: "Executive Cockpit Dashboard"
+full_width: true
+sidebar: never
+hide_toc: true
+hide_header: true
+hide_breadcrumbs: true
 ---
 
 <script>
   import DemoDisclaimer from '$lib/DemoDisclaimer.svelte';
+  import LeadToCashCard from '$lib/LeadToCashCard.svelte';
   const DASHBOARD_DAY = new Date().toISOString().slice(0, 10);
 
   function formatDate(date) {
@@ -105,7 +111,6 @@ title: "Executive Cockpit Dashboard"
   :global(aside) { display: none !important; }
   :global(footer) { display: none !important; }
   :global(h1) { display: none !important; }
-  :global(main > :first-child) { display: none !important; }
   :global(.breadcrumbs), :global(.breadcrumb) { display: none !important; }
   :global(details) { display: none !important; }
   :global(.status-bar) { display: none !important; }
@@ -124,7 +129,7 @@ title: "Executive Cockpit Dashboard"
   }
 
   :global(body) { 
-    background-color: #05070b !important; 
+    background-color: #0b111c !important; 
     overflow-y: auto !important; 
   }
 
@@ -134,18 +139,38 @@ title: "Executive Cockpit Dashboard"
     }
   }
 
-  :global(main) { 
-    background-color: #05070b !important; 
-    max-width: 1280px !important; 
-    margin: 0 auto !important; 
-    padding: 0.5rem 0.75rem 1rem 0.75rem !important; 
+  :global(div[data-sveltekit-preload-data] > div.max-w-full) {
+    padding-left: 0 !important;
+    padding-right: 0 !important;
   }
 
-  @media (min-width: 640px) {
-    :global(main) {
-      padding: 0.75rem 1.5rem 1.25rem 1.5rem !important; 
+  :global(main) { 
+    background-color: #0b111c !important; 
+    max-width: 100% !important; 
+    margin: 0 !important; 
+    padding: 0 !important; 
+  }
+
+  .cockpit-shell {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    box-sizing: border-box;
+  }
+
+  @media (min-width: 1200px) {
+    .cockpit-shell {
+      min-height: 100vh;
     }
   }
+
+  :global(.kpi-card) { container-type: inline-size; }
+  :global(.kpi-label) { font-size: clamp(10px, 0.65vw, 11.5px) !important; }
+  :global(.kpi-value) { font-size: clamp(20px, 1.4vw, 26px) !important; }
+  :global(.kpi-sub) { font-size: clamp(10.5px, 0.65vw, 12px) !important; }
+  :global(.kpi-foot) { font-size: clamp(10px, 0.62vw, 11.5px) !important; }
+  :global(.chart-title) { font-size: clamp(12px, 0.78vw, 14px) !important; }
+  :global(.src-pill) { font-size: 10px; font-weight: 700; padding: 0.1rem 0.45rem; border-radius: 999px; background: #f1f5f9; color: #64748b; white-space: nowrap; }
 
   :global(.bg-white) {
     outline: 1px solid rgba(255, 255, 255, 0.35) !important;
@@ -396,131 +421,112 @@ order by avg_days desc
 ```
 
 <!-- Header Navigation Bar -->
-<DashboardHeader activePage="overview" {buildNavUrl} />
-
-<div class="flex flex-col md:flex-row justify-between items-start gap-4 mb-3.5">
-  <!-- Left Side: Title & Slicers -->
-  <div class="flex flex-col gap-2">
-    <div class="flex items-center gap-1.5">
-      <span class="text-base font-extrabold text-[#0d9488]">Executive Cockpit Dashboard</span>
-      <DemoDisclaimer title="Executive Cockpit Dashboard" description="Demo cockpit combining live SaaS sandbox records with historical backfill (~92% of revenue rows). Cash collected, target, WIP, and lead-to-cash use assumption-based dbt vars." />
-    </div>
-    
-    <!-- Dynamic 3 Slicers: Date Range, Business Unit, Region -->
-    <div class="flex flex-wrap items-start gap-3">
-      <!-- Date Slicer Column: ButtonGroup + Date Range Display ALWAYS BELOW -->
-      <div class="flex flex-col gap-1">
-        <GlobalSingleSelect name="time_filter" defaultValue="ytd" />
-
-        <div class="text-[9px] text-gray-500 font-semibold bg-white shadow-sm border border-gray-200 px-2 py-0.5 rounded flex items-center gap-1.5 w-max">
-          <span class="text-gray-400">📅</span> {dateRangeText}
-        </div>
-      </div>
-      
-      <!-- Bound dynamically to SQL queries bu_list and region_list -->
-      <div class="flex flex-wrap items-center gap-2">
-        <GlobalMultiSelect name="business_unit" title="Business Unit" data={bu_list} valueColumn="business_unit_id" labelColumn="business_unit" />
-        <GlobalMultiSelect name="region" title="Region" data={region_list} valueColumn="region_id" labelColumn="region" />
-      </div>
-    </div>
-    
-    <div style="color: #ffffff;" class="text-[8px] font-semibold bg-white/10 border border-white/20 px-2.5 py-1 rounded self-start flex items-center gap-1.5 flex-wrap">
-      <span>As of {formatDate(new Date(DASHBOARD_DAY + 'T00:00:00'))}</span>
-    </div>
+<div class="cockpit-shell">
+<DashboardHeader activePage="overview" compact={true} {buildNavUrl}>
+  <div class="flex items-center gap-1.5">
+    <span class="text-xs font-medium text-slate-300">Executive Cockpit Dashboard</span>
+    <DemoDisclaimer title="Executive Cockpit Dashboard" description="Demo cockpit combining live SaaS sandbox records with historical backfill (~92% of revenue rows). Cash collected, target, WIP, and lead-to-cash use assumption-based dbt vars." />
   </div>
-
-  <!-- Right Side: Interactive AI Diagnostic Copilot Card -->
-  <div class="flex flex-col items-stretch sm:items-end self-stretch md:self-auto w-full md:w-auto">
-    <CockpitDiagnosticAiCard summaryData={cockpit_summary} pageName="Executive Overview" />
+  <div slot="filters" class="flex flex-wrap items-center gap-2">
+    <GlobalSingleSelect name="time_filter" defaultValue="ytd" />
+    <div class="text-[10px] text-slate-200 font-semibold bg-slate-800/80 border border-slate-700/70 px-2.5 py-1 rounded-md flex items-center gap-1.5 whitespace-nowrap">
+      <span class="text-slate-400">📅</span> {dateRangeText}
+    </div>
+    <GlobalMultiSelect name="business_unit" title="Business Unit" data={bu_list} valueColumn="business_unit_id" labelColumn="business_unit" />
+    <GlobalMultiSelect name="region" title="Region" data={region_list} valueColumn="region_id" labelColumn="region" />
   </div>
-</div>
+</DashboardHeader>
+
+<!-- Main 80/20 Split: Left Analytics (80%) | Right Diagnostic Copilot (20%) -->
+<div class="grid grid-cols-1 lg:grid-cols-[4fr_1fr] gap-5 flex-1 min-h-0" style="padding: 1.75rem 8rem 3rem 8rem;">
+<div class="flex flex-col gap-4 min-w-0">
 
 <!-- Row 1: Executive KPI Cards (4 Cards) -->
-<div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3.5 mb-3.5">
+<div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
   
   <!-- Card 1: Total Billed Revenue -->
-  <div class="bg-white rounded-xl shadow-sm border-t-4 border-[#1D5F60] py-3 px-3.5 flex flex-col justify-between h-[120px]">
+  <div class="kpi-card bg-white rounded-xl shadow-sm border-t-4 border-[#1D5F60] py-2.5 px-3.5 flex flex-col justify-between min-h-[112px] h-auto">
     <div>
       <div class="flex justify-between items-center">
-        <span class="text-[9px] font-bold text-gray-400 uppercase tracking-wider">Total Billed Revenue</span>
+        <span class="kpi-label font-bold text-gray-400 uppercase tracking-wider">Total Billed Revenue</span>
         <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-[#1D5F60]" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
           <path stroke-linecap="round" stroke-linejoin="round" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
         </svg>
       </div>
-      <h2 class="text-xl font-extrabold mt-0.5 text-gray-800">
+      <h2 class="kpi-value font-extrabold mt-0.5 text-gray-800">
         <Value data={cockpit_summary} column=total_billed_revenue fmt=usd />
       </h2>
-      <div class="flex items-center flex-wrap gap-1.5 mt-0.5 text-[9px] font-semibold text-gray-500">
+      <div class="kpi-sub flex items-center flex-wrap gap-1.5 mt-0.5 font-semibold text-gray-500">
         <span>🎯 Target: <Value data={cockpit_summary} column=billed_revenue_target fmt=usd0 /></span>
       </div>
     </div>
-    <div class="flex justify-between items-center text-[9px] text-gray-400 mt-0.5 border-t border-gray-100 pt-1">
+    <div class="kpi-foot flex justify-between items-center text-gray-400 mt-0.5 border-t border-gray-100 pt-1">
       <span>Actual invoices billed (Xero)</span>
       <span class="font-extrabold text-[#1D5F60] bg-[#1D5F60]/10 px-1.5 py-0.5 rounded">Xero Finance</span>
     </div>
   </div>
 
   <!-- Card 2: Gross Profit Margin -->
-  <div class="bg-white rounded-xl shadow-sm border-t-4 border-[#264773] py-3 px-3.5 flex flex-col justify-between h-[120px]">
+  <div class="kpi-card bg-white rounded-xl shadow-sm border-t-4 border-[#264773] py-2.5 px-3.5 flex flex-col justify-between min-h-[112px] h-auto">
     <div>
       <div class="flex justify-between items-center">
-        <span class="text-[9px] font-bold text-gray-400 uppercase tracking-wider">Gross Profit Margin</span>
+        <span class="kpi-label font-bold text-gray-400 uppercase tracking-wider">Gross Profit Margin</span>
         <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-[#264773]" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
           <path stroke-linecap="round" stroke-linejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
         </svg>
       </div>
-      <h2 class="text-xl font-extrabold mt-0.5 text-gray-800">
+      <h2 class="kpi-value font-extrabold mt-0.5 text-gray-800">
         <Value data={cockpit_summary} column=gross_profit_margin_pct fmt="pct1" />
       </h2>
-      <div class="flex items-center flex-wrap gap-1.5 mt-0.5 text-[9px] font-semibold text-[#264773]">
+      <div class="kpi-sub flex items-center flex-wrap gap-1.5 mt-0.5 font-semibold text-[#264773]">
         <span>Profit: <Value data={cockpit_summary} column=gross_profit_amount fmt=usd0 /></span>
       </div>
     </div>
-    <div class="flex justify-between items-center text-[9px] text-gray-400 mt-0.5 border-t border-gray-100 pt-1">
+    <div class="kpi-foot flex justify-between items-center text-gray-400 mt-0.5 border-t border-gray-100 pt-1">
       <span>Billed (Xero) minus Job Costs (Procore)</span>
       <span class="font-extrabold text-[#264773] bg-[#264773]/10 px-1.5 py-0.5 rounded">Cross-SaaS</span>
     </div>
   </div>
 
   <!-- Card 3: WIP Value (Unbilled Work) -->
-  <div class="bg-white rounded-xl shadow-sm border-t-4 border-[#7B8DA6] py-3 px-3.5 flex flex-col justify-between h-[120px]">
+  <div class="kpi-card bg-white rounded-xl shadow-sm border-t-4 border-[#7B8DA6] py-2.5 px-3.5 flex flex-col justify-between min-h-[112px] h-auto">
     <div>
       <div class="flex justify-between items-center">
-        <span class="text-[9px] font-bold text-gray-400 uppercase tracking-wider">WIP Value (Unbilled)</span>
+        <span class="kpi-label font-bold text-gray-400 uppercase tracking-wider">WIP Value (Unbilled)</span>
         <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-[#7B8DA6]" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
           <path stroke-linecap="round" stroke-linejoin="round" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
         </svg>
       </div>
-      <h2 class="text-xl font-extrabold mt-0.5 text-gray-800">
+      <h2 class="kpi-value font-extrabold mt-0.5 text-gray-800">
         <Value data={cockpit_summary} column=wip_value fmt=usd />
       </h2>
-      <div class="flex items-center flex-wrap gap-1.5 mt-0.5 text-[9px] font-semibold text-gray-500">
+      <div class="kpi-sub flex items-center flex-wrap gap-1.5 mt-0.5 font-semibold text-gray-500">
         <span>Work completed pending billing</span>
       </div>
     </div>
-    <div class="flex justify-between items-center text-[9px] text-gray-400 mt-0.5 border-t border-gray-100 pt-1">
+    <div class="kpi-foot flex justify-between items-center text-gray-400 mt-0.5 border-t border-gray-100 pt-1">
       <span>Completion % (Procore) & Contract (HubSpot)</span>
       <span class="font-extrabold text-gray-600 bg-gray-100 px-1.5 py-0.5 rounded">Procore/HubSpot</span>
     </div>
   </div>
 
   <!-- Card 4: Total AR Aging -->
-  <div class="bg-white rounded-xl shadow-sm border-t-4 border-[#B45309] py-3 px-3.5 flex flex-col justify-between h-[120px]">
+  <div class="kpi-card bg-white rounded-xl shadow-sm border-t-4 border-[#B45309] py-2.5 px-3.5 flex flex-col justify-between min-h-[112px] h-auto">
     <div>
       <div class="flex justify-between items-center">
-        <span class="text-[9px] font-bold text-gray-400 uppercase tracking-wider">Total AR Aging</span>
+        <span class="kpi-label font-bold text-gray-400 uppercase tracking-wider">Total AR Aging</span>
         <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-[#B45309]" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
           <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
         </svg>
       </div>
-      <h2 class="text-xl font-extrabold mt-0.5 text-gray-800">
+      <h2 class="kpi-value font-extrabold mt-0.5 text-gray-800">
         <Value data={cockpit_summary} column=total_ar_overdue fmt=usd />
       </h2>
-      <div class="flex items-center flex-wrap gap-1.5 mt-0.5 text-[9px] font-semibold text-amber-700">
+      <div class="kpi-sub flex items-center flex-wrap gap-1.5 mt-0.5 font-semibold text-amber-700">
         <span>Overdue Accounts Receivable</span>
       </div>
     </div>
-    <div class="flex justify-between items-center text-[9px] text-gray-400 mt-0.5 border-t border-gray-100 pt-1">
+    <div class="kpi-foot flex justify-between items-center text-gray-400 mt-0.5 border-t border-gray-100 pt-1">
       <span>Overdue invoice balance in Xero</span>
       <span class="font-extrabold text-amber-800 bg-amber-50 px-1.5 py-0.5 rounded">Xero AR</span>
     </div>
@@ -529,23 +535,25 @@ order by avg_days desc
 </div>
 
 <!-- Row 2: 4 Core Graphs (2x2 Grid) -->
-<div class="grid grid-cols-1 md:grid-cols-2 gap-3.5 mb-3.5">
+<div class="grid grid-cols-1 md:grid-cols-2 gap-4 flex-1 min-h-0">
   
   <!-- Graph 1: Monthly Cash Flow -->
-  <div class="bg-white p-3.5 rounded-xl shadow-sm min-h-[260px] h-auto flex flex-col justify-between">
+  <div class="bg-white p-3.5 rounded-xl shadow-sm min-h-[260px] h-auto flex flex-col justify-start">
     <div class="flex items-center gap-1.5 mb-1">
-      <span class="font-bold text-gray-700 text-xs">Monthly Cash Flow (Billed vs. Costs vs. Gross Profit)</span>
+      <span class="chart-title font-bold text-gray-700">Monthly Cash Flow (Billed vs. Costs vs. Gross Profit)</span>
       <Info description="Compares actual invoices billed (Xero), job costs (Procore), and resulting gross profit." />
+      <span class="src-pill">Xero / Procore</span>
     </div>
     <Chart
         data={monthly_cash_flow}
         x=raw_date
         yFmt="[>=1000000]$#,##0.0,,\M;[>=1000]$#,##0,\K;$#,##0"
         colorPalette={['#1D5F60', '#B45309', '#0d9488']}
-        height={185}
+        height={195}
         legend=true
         echartsOptions={{
             grid: { left: 40, right: 20, top: 25, bottom: cfZoom.enabled ? 34 : 20, containLabel: true },
+            yAxis: { splitNumber: 3 },
             series: [
                 { stack: 'group_billed' },
                 { stack: 'group_costs' }
@@ -563,21 +571,22 @@ order by avg_days desc
   </div>
 
   <!-- Graph 2: Margin Fade -->
-  <div class="bg-white p-3.5 rounded-xl shadow-sm min-h-[260px] h-auto flex flex-col justify-between">
+  <div class="bg-white p-3.5 rounded-xl shadow-sm min-h-[260px] h-auto flex flex-col justify-start">
     <div class="flex items-center gap-1.5 mb-1">
-      <span class="font-bold text-gray-700 text-xs">Margin Fade (Sold vs. Actual Margin)</span>
+      <span class="chart-title font-bold text-gray-700">Margin Fade (Sold vs. Actual Margin)</span>
       <Info description="Measures sold contract margin % (HubSpot) vs actual realized margin % (Procore & Xero)." />
+      <span class="src-pill">HubSpot / Procore / Xero</span>
     </div>
     <Chart
         data={margin_fade_trend}
         x=raw_date
         yFmt="pct1"
         colorPalette={['#7B8DA6', '#0d9488']}
-        height={185}
+        height={195}
         legend=true
         echartsOptions={{
             grid: { left: 40, right: 20, top: 25, bottom: mfZoom.enabled ? 34 : 20, containLabel: true },
-            yAxis: { scale: true },
+            yAxis: { scale: true, splitNumber: 3 },
             series: [
                 { lineStyle: { type: 'dashed', width: 2 } },
                 { lineStyle: { type: 'solid', width: 2.5 } }
@@ -594,21 +603,23 @@ order by avg_days desc
   </div>
 
   <!-- Graph 3: Revenue Forecast -->
-  <div class="bg-white p-3.5 rounded-xl shadow-sm min-h-[260px] h-auto flex flex-col justify-between">
+  <div class="bg-white p-3.5 rounded-xl shadow-sm min-h-[260px] h-auto flex flex-col justify-start">
     <div class="flex items-center gap-1.5 mb-1">
-      <span class="font-bold text-gray-700 text-xs">Forward Demand & Backlog (Pipeline vs. WIP Schedule)</span>
+      <span class="chart-title font-bold text-gray-700">Forward Demand & Backlog (Pipeline vs. WIP Schedule)</span>
       <Info description="Compares HubSpot open pipeline demand against Procore active unbilled delivery backlog." />
+      <span class="src-pill">HubSpot / Procore</span>
     </div>
     <Chart
         data={revenue_forecast_chart}
         x=raw_date
         yFmt="[>=1000000]$#,##0.0,,\M;[>=1000]$#,##0,\K;$#,##0"
         colorPalette={['#1D5F60', '#7B8DA6']}
-        height={185}
+        height={195}
         legend=true
         echartsOptions={{
             tooltip: { enterable: true, extraCssText: 'cursor: copy;' },
             grid: { left: 40, right: 20, top: 25, bottom: rfZoom.enabled ? 34 : 20, containLabel: true },
+            yAxis: { splitNumber: 3 },
             dataZoom: rfZoom.enabled ? [
                 { type: 'inside', start: rfZoom.start, end: rfZoom.end },
                 { type: 'slider', height: 12, bottom: 2, start: rfZoom.start, end: rfZoom.end, showDetail: false }
@@ -621,45 +632,18 @@ order by avg_days desc
   </div>
 
   <!-- Graph 4: Lead to Cash Cycle Time -->
-  <div class="bg-white p-3.5 rounded-xl shadow-sm min-h-[260px] h-auto flex flex-col justify-between">
-    <div class="flex items-center gap-1.5 mb-1">
-      <span class="font-bold text-gray-700 text-xs">Lead to Cash Cycle Time (Days)</span>
-      <Info description="Average days elapsed from HubSpot lead creation to final Xero invoice payment." />
-    </div>
-    <BarChart
-        data={lead_to_cash_chart}
-        x=business_unit
-        y=avg_days
-        swapXY=true
-        fillOpacity=0.9
-        labels={true}
-        labelFmt="num0"
-        labelColor="#383D40"
-        labelPosition="outside"
-        colorPalette={['#264773']}
-        height={185}
-        echartsOptions={{
-            tooltip: { enterable: true, extraCssText: 'cursor: copy;' },
-            grid: { left: 40, right: 35, top: 15, bottom: 25, containLabel: true },
-            yAxis: {
-                axisLabel: {
-                    interval: 0,
-                    formatter: (value) => {
-                        const str = String(value || '');
-                        if (str.length > 28) return '{xsmall|' + str + '}';
-                        if (str.length > 20) return '{small|' + str + '}';
-                        if (str.length > 14) return '{medium|' + str + '}';
-                        return str;
-                    },
-                    rich: {
-                        xsmall: { fontSize: 7, color: '#4b5563' },
-                        small: { fontSize: 9, color: '#4b5563' },
-                        medium: { fontSize: 9.5, color: '#4b5563' }
-                    }
-                }
-            }
-        }}
-    />
+  <div class="bg-white p-3.5 rounded-xl shadow-sm min-h-[260px] h-auto flex flex-col justify-start">
+    <LeadToCashCard rows={lead_to_cash_chart}>
+      <Info slot="info" description="Average days elapsed from HubSpot lead creation to final Xero invoice payment." />
+    </LeadToCashCard>
   </div>
 
+</div>
+</div>
+
+<!-- Right 20%: Diagnostic Copilot Sidebar -->
+<div class="min-w-0 h-full">
+  <CockpitDiagnosticAiCard summaryData={cockpit_summary} pageName="Executive Overview" sidebar={true} />
+</div>
+</div>
 </div>

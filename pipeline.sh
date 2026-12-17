@@ -106,46 +106,7 @@ export_pg_env() {
 
 generate_evidence_connection() {
   local target="$1"
-  local connection_dir="$PROJECT_ROOT/evidence_dashboard/sources/analytics"
-  mkdir -p "$connection_dir"
-
-  if [ "$target" = "local" ]; then
-    local pg_host=$(read_secret "destination.postgres.credentials.host" "localhost")
-    local pg_port=$(read_secret "destination.postgres.credentials.port" "5432")
-    local pg_db=$(read_secret "destination.postgres.credentials.database" "wsltest_db")
-    local pg_user=$(read_secret "destination.postgres.credentials.username" "wsltest")
-
-    cat << EOF > "$connection_dir/connection.yaml"
-name: analytics
-type: postgres
-options:
-  host: $pg_host
-  port: $pg_port
-  database: $pg_db
-  user: $pg_user
-  ssl: false
-EOF
-  elif [ "$target" = "dev" ]; then
-    cat << EOF > "$connection_dir/connection.yaml"
-name: analytics
-type: bigquery
-options:
-  authenticator: gcloud-cli
-  project_id: ${GCP_PROJECT_ID:-$PROJECT}
-  dataset: dbt_dev
-EOF
-    sed -i 's/dbt_prod\./dbt_dev./g' "$connection_dir"/*.sql
-  else
-    cat << EOF > "$connection_dir/connection.yaml"
-name: analytics
-type: bigquery
-options:
-  authenticator: gcloud-cli
-  project_id: ${GCP_PROJECT_ID:-$PROJECT}
-  dataset: dbt_prod
-EOF
-    sed -i 's/dbt_dev\./dbt_prod./g' "$connection_dir"/*.sql
-  fi
+  $PYTHON_CMD "$PROJECT_ROOT/scripts/generate_evidence_sources.py" --target "$target" --project-id "${GCP_PROJECT_ID:-$PROJECT}"
 }
 
 run_local_pipeline() {
@@ -438,7 +399,6 @@ print('✓ Local DuckDB query against dbt_dev replica succeeded:', res)
     export EVIDENCE_SOURCE__analytics__dataset="dbt_dev"
     generate_evidence_connection "dev"
     npm run sources
-    sed -i 's/dbt_dev\./dbt_prod./g' "$PROJECT_ROOT/evidence_dashboard/sources/analytics"/*.sql
     echo "dev" > "$PROJECT_ROOT/evidence_dashboard/.evidence/.last_target"
 
     if [ -n "$DASHBOARD_BASE_PATH" ]; then

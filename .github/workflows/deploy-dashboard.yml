@@ -314,9 +314,7 @@ jobs:
           npm run test:url
           npm ci
 
-          mkdir -p sources/analytics
-          printf "name: analytics\ntype: bigquery\noptions:\n  authenticator: gcloud-cli\n  project_id: ${GCP_PROJECT_ID}\n  dataset: ${BQ_DATASET}\n" > sources/analytics/connection.yaml
-          sed -i "s/dbt_prod\./${BQ_DATASET}./g" sources/analytics/*.sql
+          python3 ../scripts/generate_evidence_sources.py --target "${DBT_TARGET}" --project-id "${GCP_PROJECT_ID}"
           sed -i '/^deployment:/,$d' evidence.config.yaml
           printf "\ndeployment:\n  basePath: ${BASE_PATH}\n" >> evidence.config.yaml
 

@@ -21,6 +21,7 @@ from dagster_dbt import DbtCliResource, DbtProject, dbt_assets
 
 from runners.run_all import RUNNERS
 from scripts.export_copilot_duckdb import OUTPUT_PATH, export_to_duckdb
+from scripts.generate_evidence_sources import generate_sources
 from scripts.simulate_daily_saas import run_daily_simulation
 from scripts.warm_copilot_cache import warm_cache
 from utils.preflight import run_preflight
@@ -332,10 +333,12 @@ def copilot_preset_cache() -> MaterializeResult:
     ],
 )
 def evidence_static_site() -> MaterializeResult:
+    project_id = os.environ.get("GCP_PROJECT_ID", "")
+    generate_sources(target=DAGSTER_TARGET, project_id=project_id)
     evidence_env = {
         **os.environ,
         "EVIDENCE_SOURCE__analytics__dataset": DATASET_ID,
-        "EVIDENCE_SOURCE__analytics__project_id": os.environ.get("GCP_PROJECT_ID", ""),
+        "EVIDENCE_SOURCE__analytics__project_id": project_id,
     }
     subprocess.run(["npm", "run", "sources"], cwd=EVIDENCE_DIR, env=evidence_env, check=True)
     subprocess.run(["npm", "run", "build"], cwd=EVIDENCE_DIR, env=evidence_env, check=True)
