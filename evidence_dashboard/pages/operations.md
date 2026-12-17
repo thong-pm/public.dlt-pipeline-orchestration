@@ -311,7 +311,7 @@ and ('%' in ${inputs.region.value} or (select null where 0) in ${inputs.region.v
 </DashboardHeader>
 
 <!-- Main 80/20 Split: Left Analytics (80%) | Right Diagnostic Copilot (20%) -->
-<div class="grid grid-cols-1 lg:grid-cols-[4fr_1fr] gap-5 flex-1 min-h-0" style="padding: 1.75rem 3.5rem 2.25rem 3.5rem;">
+<div class="grid grid-cols-1 lg:grid-cols-[4fr_1fr] gap-5 flex-1 min-h-0" style="padding: 1.75rem 8rem 3rem 8rem;">
 <div class="flex flex-col gap-4 min-w-0">
 
 <!-- Row 1: Operations KPIs -->
