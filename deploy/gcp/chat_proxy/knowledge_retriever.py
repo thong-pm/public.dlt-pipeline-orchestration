@@ -177,6 +177,18 @@ def load_knowledge_base(
     return docs, sections
 
 
+def get_quick_answer(filename: str) -> Optional[str]:
+    """Return the scannable '## Quick Answer' body for a private knowledge file if present."""
+    _, sections = load_knowledge_base()
+    for sec in sections:
+        if sec.filename == filename and sec.section_title.lower() == "quick answer":
+            lines = sec.content.splitlines()
+            if lines and lines[0].startswith("## "):
+                return "\n".join(lines[1:]).strip()
+            return sec.content.strip()
+    return None
+
+
 def lookup_solution_docs(topic: str = "all", query: str = "") -> str:
     """
     Retrieve solution, onboarding, integration, security, pricing, timeline, and contact documentation.

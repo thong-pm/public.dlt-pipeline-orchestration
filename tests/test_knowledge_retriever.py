@@ -239,6 +239,19 @@ class TestChatProxyDualToolWiring(unittest.TestCase):
             self.assertEqual(code, 200)
             self.assertTrue(body["has_gemini_key"])
 
+    def test_buyer_faq_button_uses_quick_answer_preset_cache(self):
+        status, body = main.process_chat_query(
+            prompt="What do we need to provide to deploy this for our company?",
+            context={"page": "overview"},
+            client_ip="127.0.0.96",
+            history=[],
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(body["model_used"], "preset-cache")
+        self.assertIn("- **", body["answer"])
+        self.assertEqual(body["session_remaining"], 40)
+        self.assertEqual(len(body["suggestions"]), 2)
+
 
 if __name__ == "__main__":
     unittest.main()

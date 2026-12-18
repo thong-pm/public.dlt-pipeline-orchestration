@@ -36,10 +36,25 @@
   $: cleanSelected = selected.map(cleanId);
   $: allDataIds = Array.isArray(data) ? data.map(item => cleanId(item[valueColumn])) : [];
 
+  // Prune stale selections when cross-filtering removes previously selected options
+  $: if (browser && initialized && Array.isArray(data) && data.length > 0 && selected.length > 0) {
+    const valid = selected.filter(v => allDataIds.includes(cleanId(v)));
+    if (valid.length !== selected.length) {
+      selected = valid;
+      updateUrl();
+    }
+  }
+
   // Reactive Display Text (re-computes when data loads asynchronously)
   $: displayText = (() => {
-    if (!data || data.length === 0 || cleanSelected.length === 0 || (allDataIds.length > 0 && cleanSelected.length >= allDataIds.length)) {
+    if (!data || data.length === 0) {
       return `${title}: All`;
+    }
+    if (cleanSelected.length === 0) {
+      return data.length === 1 ? `${title}: ${data[0][labelColumn]}` : `${title}: All`;
+    }
+    if (allDataIds.length > 0 && cleanSelected.length >= allDataIds.length) {
+      return data.length === 1 ? `${title}: ${data[0][labelColumn]}` : `${title}: All`;
     }
     const labels = cleanSelected.map(v => {
       const match = data.find(item => cleanId(item[valueColumn]) === cleanId(v));

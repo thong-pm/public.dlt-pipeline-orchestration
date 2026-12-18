@@ -15,7 +15,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 
 from semantic_catalog import SYSTEM_INSTRUCTION
 from rate_limiter import RateLimiter
-from knowledge_retriever import load_knowledge_base, lookup_solution_docs
+from knowledge_retriever import get_quick_answer, load_knowledge_base, lookup_solution_docs
 try:
     from duckdb_executor import download_gcs_copilot_artifact, run_analytical_query
 except Exception:
@@ -126,6 +126,9 @@ PRESET_SUGGESTIONS: Dict[str, List[str]] = {
     "procore_backlog": ["Which projects have top WIP?", "Show margin fade by BU"],
     "top_revenue": ["Break down revenue by region", "Show margin fade by BU"],
     "top_wip": ["Show WIP backlog by BU", "Show active project count"],
+    "deploy_this": ["How much does this cost?", "What tools do you integrate with?"],
+    "pricing_timeline": ["What do we need to provide?", "How can I contact the author?"],
+    "data_security": ["What do we need to provide?", "How can I contact the author?"],
 }
 
 _FOLLOW_UP_BLOCK_RE = re.compile(
@@ -240,6 +243,14 @@ def get_preset_fast_path(prompt: str, has_history: bool = False) -> Optional[str
     ):
         return PRESET_CACHE_DATA.get("top_wip")
 
+    # 7. Exact Buyer FAQ Button Presets (served from private GCS knowledge in < 1ms)
+    if p == "what do we need to provide to deploy this for our company?":
+        return get_quick_answer("02_client_requirements.md")
+    if p == "how much does this cost and how long does implementation take?":
+        return get_quick_answer("05_pricing_and_timeline.md")
+    if p == "how is our company data kept private and prevented from ai hallucinations?":
+        return get_quick_answer("04_security_and_ai_guardrails.md")
+
     return None
 
 
@@ -260,6 +271,12 @@ def get_preset_suggestions(prompt: str, has_history: bool = False) -> List[str]:
         return PRESET_SUGGESTIONS["top_revenue"]
     if ("highest unbilled wip" in p) or ("top wip" in p) or ("highest unbilled" in p):
         return PRESET_SUGGESTIONS["top_wip"]
+    if p == "what do we need to provide to deploy this for our company?":
+        return PRESET_SUGGESTIONS["deploy_this"]
+    if p == "how much does this cost and how long does implementation take?":
+        return PRESET_SUGGESTIONS["pricing_timeline"]
+    if p == "how is our company data kept private and prevented from ai hallucinations?":
+        return PRESET_SUGGESTIONS["data_security"]
     return PRESET_SUGGESTIONS["author"]
 
 def process_chat_query(
