@@ -342,28 +342,28 @@ jobs:
                 --region="${GCP_REGION}" \
                 --format='value(serviceConfig.uri)')
               echo "=== Post-Deploy Smoke Test: ${FN_URI} ==="
-              python3 - "${FN_URI}" << 'PYEOF'
+              python3 -c "
               import json, sys, urllib.request
-              fn_uri = sys.argv[1].rstrip("/")
-              with urllib.request.urlopen(f"{fn_uri}/health", timeout=15) as r:
-                  health = json.loads(r.read().decode("utf-8"))
-                  assert r.status == 200 and health.get("has_gemini_key"), f"Health failed: {health}"
-                  print(f"✓ /health passed: {health}")
+              fn_uri = sys.argv[1].rstrip('/')
+              with urllib.request.urlopen(f'{fn_uri}/health', timeout=15) as r:
+                  health = json.loads(r.read().decode('utf-8'))
+                  assert r.status == 200 and health.get('has_gemini_key'), f'Health failed: {health}'
+                  print(f'✓ /health passed: {health}')
               req = urllib.request.Request(
-                  f"{fn_uri}/chat",
+                  f'{fn_uri}/chat',
                   data=json.dumps({
-                      "prompt": "What do we need to provide to deploy this for our company?",
-                      "context": {"page": "overview"},
-                      "history": [],
-                  }).encode("utf-8"),
-                  headers={"Content-Type": "application/json"},
-                  method="POST",
+                      'prompt': 'What do we need to provide to deploy this for our company?',
+                      'context': {'page': 'overview'},
+                      'history': [],
+                  }).encode('utf-8'),
+                  headers={'Content-Type': 'application/json'},
+                  method='POST',
               )
               with urllib.request.urlopen(req, timeout=30) as r:
-                  body = json.loads(r.read().decode("utf-8"))
-                  assert r.status == 200 and body.get("answer"), f"Chat smoke test failed: {body}"
-                  print(f"✓ POST /chat smoke test passed (model={body.get('model_used')}, suggestions={body.get('suggestions')})")
-              PYEOF
+                  body = json.loads(r.read().decode('utf-8'))
+                  assert r.status == 200 and body.get('answer'), f'Chat smoke test failed: {body}'
+                  print(f'✓ POST /chat smoke test passed (model={body.get(\"model_used\")}, suggestions={body.get(\"suggestions\")})')
+              " "${FN_URI}"
             fi
           else
             echo "Dry-run verified against ${BIGQUERY_DATASET} (GCS upload & Cloud Function deploy skipped on PR)."
