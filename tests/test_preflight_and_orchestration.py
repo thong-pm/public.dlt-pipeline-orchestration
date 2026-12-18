@@ -1,3 +1,4 @@
+import ast
 import os
 import shutil
 import stat
@@ -252,6 +253,69 @@ class TestCloudEntrypointProjectIdAndExitCode(unittest.TestCase):
                 "os.environ", {"GCP_PROJECT_ID": "demo-project-123"}, clear=False
             ):
                 self.assertEqual(defs_mod._resolve_gcp_project_id(), "demo-project-123")
+
+
+class TestDltSourceWriteDispositions(unittest.TestCase):
+    def test_shopify_rest_config_sets_replace_and_primary_key_id(self):
+        from sources.shopify.source import _build_rest_config
+
+        cfg = _build_rest_config("https://example.myshopify.com", "tok", ["products", "orders"])
+        defaults = cfg.get("resource_defaults", {})
+        self.assertIn(defaults.get("write_disposition"), ("replace", "merge"))
+        self.assertTrue(defaults.get("primary_key"))
+
+    def test_all_dlt_resources_declare_explicit_non_append_write_disposition(self):
+        repo_root = Path(__file__).resolve().parent.parent
+        source_files = [
+            repo_root / "sources" / "procore" / "source.py",
+            repo_root / "sources" / "xero" / "source.py",
+            repo_root / "sources" / "hubspot" / "__init__.py",
+        ]
+        found_resources = 0
+        for path in source_files:
+            source_text = path.read_text(encoding="utf-8-sig")
+            tree = ast.parse(source_text, filename=str(path))
+            for fn in [n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)]:
+                fn_src = ast.unparse(fn)
+                for node in ast.walk(fn):
+                    if not isinstance(node, ast.Call):
+                        continue
+                    func = node.func
+                    is_dlt_resource = (
+                        isinstance(func, ast.Attribute)
+                        and isinstance(func.value, ast.Name)
+                        and func.value.id == "dlt"
+                        and func.attr == "resource"
+                    )
+                    if not is_dlt_resource:
+                        continue
+                    found_resources += 1
+                    kw = {k.arg: k.value for k in node.keywords if k.arg}
+                    self.assertIn(
+                        "write_disposition",
+                        kw,
+                        f"{path.name}:{node.lineno} missing explicit write_disposition (defaults to append)",
+                    )
+                    wd_node = kw["write_disposition"]
+                    if isinstance(wd_node, ast.Constant):
+                        self.assertIn(
+                            wd_node.value,
+                            ("replace", "merge", "append"),
+                            f"{path.name}:{node.lineno} uses unknown write_disposition={wd_node.value!r}",
+                        )
+                        if wd_node.value == "merge":
+                            self.assertTrue(
+                                "primary_key" in kw or "merge_key" in kw,
+                                f"{path.name}:{node.lineno} uses merge without primary_key/merge_key",
+                            )
+                        elif wd_node.value == "append":
+                            # Only HubSpot's immutable history/analytics event streams use explicit append.
+                            self.assertEqual(
+                                path.parent.name,
+                                "hubspot",
+                                f"{path.name}:{node.lineno} uses append on non-event source",
+                            )
+        self.assertGreaterEqual(found_resources, 15)
 
 
 if __name__ == "__main__":

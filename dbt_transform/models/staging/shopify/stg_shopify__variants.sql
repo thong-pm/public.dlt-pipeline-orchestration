@@ -22,6 +22,26 @@ renamed as (
         created_at,
         updated_at
     from source
+),
+
+deduped as (
+    select
+        *,
+        row_number() over (
+            partition by variant_id
+            order by updated_at desc, created_at desc
+        ) as _rn
+    from renamed
 )
 
-select * from renamed
+select
+    variant_id,
+    product_id,
+    variant_title,
+    price,
+    grams,
+    is_taxable,
+    created_at,
+    updated_at
+from deduped
+where _rn = 1

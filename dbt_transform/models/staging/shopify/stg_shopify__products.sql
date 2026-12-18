@@ -20,6 +20,25 @@ renamed as (
         created_at,
         updated_at
     from source
+),
+
+deduped as (
+    select
+        *,
+        row_number() over (
+            partition by product_id
+            order by updated_at desc, created_at desc
+        ) as _rn
+    from renamed
 )
 
-select * from renamed
+select
+    product_id,
+    product_title,
+    vendor,
+    product_type,
+    status,
+    created_at,
+    updated_at
+from deduped
+where _rn = 1

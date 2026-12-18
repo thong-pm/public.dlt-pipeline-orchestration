@@ -124,7 +124,7 @@ resource "google_cloud_run_v2_job" "elt_job" {
     template {
       service_account = google_service_account.pipeline_sa.email
       timeout         = "1800s"
-      max_retries     = 1
+      max_retries     = 0
 
       containers {
         image = var.pipeline_image_uri
