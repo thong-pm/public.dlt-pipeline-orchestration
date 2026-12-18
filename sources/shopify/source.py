@@ -22,7 +22,12 @@ def _build_rest_config(shop_url: str, access_token: str, resources: list) -> dic
             "endpoint": {
                 "path": "products.json",
                 "data_selector": "products",
-                "params": {"limit": 250}
+                "params": {"limit": 250},
+                "incremental": {
+                    "cursor_path": "updated_at",
+                    "initial_value": "2020-01-01T00:00:00Z",
+                    "start_param": "updated_at_min",
+                },
             }
         },
         {
@@ -31,7 +36,12 @@ def _build_rest_config(shop_url: str, access_token: str, resources: list) -> dic
                 "path": "orders.json",
                 "data_selector": "orders",
                 # status=any requires read_all_orders scope (requested during auth)
-                "params": {"limit": 250, "status": "any"}
+                "params": {"limit": 250, "status": "any"},
+                "incremental": {
+                    "cursor_path": "updated_at",
+                    "initial_value": "2020-01-01T00:00:00Z",
+                    "start_param": "updated_at_min",
+                },
             }
         },
         {
@@ -39,7 +49,12 @@ def _build_rest_config(shop_url: str, access_token: str, resources: list) -> dic
             "endpoint": {
                 "path": "customers.json",
                 "data_selector": "customers",
-                "params": {"limit": 250}
+                "params": {"limit": 250},
+                "incremental": {
+                    "cursor_path": "updated_at",
+                    "initial_value": "2020-01-01T00:00:00Z",
+                    "start_param": "updated_at_min",
+                },
             }
         },
         {
@@ -64,7 +79,7 @@ def _build_rest_config(shop_url: str, access_token: str, resources: list) -> dic
         },
         "resource_defaults": {
             "primary_key": "id",
-            "write_disposition": "replace",
+            "write_disposition": "merge",
         },
         "resources": selected
     }

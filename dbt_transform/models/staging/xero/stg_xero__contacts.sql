@@ -22,6 +22,26 @@ renamed as (
         cast(is_customer as {{ dbt.type_boolean() }}) as is_customer,
         cast(is_supplier as {{ dbt.type_boolean() }}) as is_supplier
     from source
+),
+
+deduped as (
+    select
+        *,
+        row_number() over (
+            partition by contact_id
+            order by contact_id
+        ) as _rn
+    from renamed
 )
 
-select * from renamed
+select
+    contact_id,
+    contact_name,
+    first_name,
+    last_name,
+    email,
+    contact_status,
+    is_customer,
+    is_supplier
+from deduped
+where _rn = 1

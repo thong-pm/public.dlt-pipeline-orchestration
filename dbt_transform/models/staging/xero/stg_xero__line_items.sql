@@ -14,6 +14,27 @@ renamed as (
         account_code,
         item_code
     from source
+),
+
+deduped as (
+    select
+        *,
+        row_number() over (
+            partition by line_item_id, invoice_dlt_id
+            order by line_item_id
+        ) as _rn
+    from renamed
 )
 
-select * from renamed
+select
+    line_item_id,
+    invoice_dlt_id,
+    description,
+    unit_price,
+    tax_amount,
+    line_amount,
+    quantity,
+    account_code,
+    item_code
+from deduped
+where _rn = 1

@@ -22,6 +22,26 @@ renamed as (
         created_at,
         updated_at
     from source
+),
+
+deduped as (
+    select
+        *,
+        row_number() over (
+            partition by project_id
+            order by updated_at desc, created_at desc
+        ) as _rn
+    from renamed
 )
 
-select * from renamed
+select
+    project_id,
+    project_name,
+    is_active,
+    project_number,
+    company_id,
+    company__name,
+    created_at,
+    updated_at
+from deduped
+where _rn = 1

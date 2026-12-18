@@ -11,6 +11,20 @@ renamed as (
         cast(value as {{ dbt.type_bigint() }}) as contact_id
     from source
     where deals_id is not null and value is not null
+),
+
+deduped as (
+    select
+        *,
+        row_number() over (
+            partition by deal_id, contact_id
+            order by deal_id, contact_id
+        ) as _rn
+    from renamed
 )
 
-select * from renamed
+select
+    deal_id,
+    contact_id
+from deduped
+where _rn = 1

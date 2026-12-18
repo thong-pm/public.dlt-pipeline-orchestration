@@ -34,6 +34,32 @@ renamed as (
         contact__contact_id as contact_id,
         contact__name as contact_name
     from source
+),
+
+deduped as (
+    select
+        *,
+        row_number() over (
+            partition by invoice_id
+            order by invoice_date desc
+        ) as _rn
+    from renamed
 )
 
-select * from renamed
+select
+    invoice_id,
+    invoice_number,
+    invoice_status,
+    invoice_type,
+    total_amount,
+    sub_total_amount,
+    tax_amount,
+    amount_due,
+    amount_paid,
+    currency_code,
+    invoice_date,
+    due_date,
+    contact_id,
+    contact_name
+from deduped
+where _rn = 1
