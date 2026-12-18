@@ -258,8 +258,7 @@
             <line x1="12" y1="16" x2="12" y2="12"></line>
             <line x1="12" y1="8" x2="12.01" y2="8"></line>
           </svg>
-        </span>
-        <span class="text-[8px] font-bold text-[#0d9488] bg-[#ccfbf1] px-1.5 py-0.2 rounded-full whitespace-nowrap">3 Signals</span>
+        </span >
 
         {#if isAiInfoOpen}
           <!-- Backdrop to close on click outside -->
@@ -319,7 +318,8 @@
     <!-- The 3 Cross-System Signals (Read directly from Evidence SQL store with 0 API cost) -->
     {#if sidebar}
       <div class="bg-slate-50 border border-slate-200 rounded-lg p-3 my-2 text-gray-600 leading-snug" style="font-size: clamp(10.5px, 3cqi, 12px);">
-        <strong class="text-gray-800">AI Insight:</strong> 3 cross-system operational signals active across accounts.
+        <div><strong class="text-gray-800">AI Insight:</strong> 3 cross-system operational signals active across accounts.</div>
+        <div class="text-slate-400 mt-1" style="font-size: clamp(9px, 2.3cqi, 10px);">Chat history stays in your browser tab only (clears on close) · not saved to any server database</div>
       </div>
     {/if}
     <div class={sidebar ? 'flex flex-col gap-2.5 text-gray-600 leading-snug my-1 flex-1' : 'flex flex-col gap-1 text-gray-600 leading-tight my-1'}>
@@ -467,7 +467,7 @@
         <div>
           <div class="font-bold text-white text-xs flex items-center gap-1.5">
             <span class="w-2 h-2 rounded-full bg-[#10b981] animate-pulse"></span>
-            <span>Diagnostic Intelligence Drill-Down</span>
+            <span>Copilot Chat</span>
           </div>
         </div>
         <div class="flex items-center gap-1.5">

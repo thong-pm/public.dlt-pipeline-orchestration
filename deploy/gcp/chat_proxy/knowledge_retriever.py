@@ -177,11 +177,12 @@ def load_knowledge_base(
     return docs, sections
 
 
-def get_quick_answer(filename: str) -> Optional[str]:
-    """Return the scannable '## Quick Answer' body for a private knowledge file if present."""
+def get_quick_answer(filename: str, section_title: str = "quick answer") -> Optional[str]:
+    """Return a scannable section body for a private knowledge file if present."""
     _, sections = load_knowledge_base()
+    target = section_title.strip().lower()
     for sec in sections:
-        if sec.filename == filename and sec.section_title.lower() == "quick answer":
+        if sec.filename == filename and sec.section_title.lower() == target:
             lines = sec.content.splitlines()
             if lines and lines[0].startswith("## "):
                 return "\n".join(lines[1:]).strip()

@@ -127,8 +127,13 @@ PRESET_SUGGESTIONS: Dict[str, List[str]] = {
     "top_revenue": ["Break down revenue by region", "Show margin fade by BU"],
     "top_wip": ["Show WIP backlog by BU", "Show active project count"],
     "deploy_this": ["How much does this cost?", "What tools do you integrate with?"],
-    "pricing_timeline": ["What do we need to provide?", "How can I contact the author?"],
-    "data_security": ["What do we need to provide?", "How can I contact the author?"],
+    "pricing_timeline": ["What does the optional retainer cover?", "How can I contact the author?"],
+    "retainer": ["What do we need to provide?", "How can I contact the author?"],
+    "data_security": ["How does access control work?", "Show technical details"],
+    "access_control": ["What do we need to provide?", "How can I contact the author?"],
+    "integrations": ["What if our data or spreadsheets are messy?", "How much does this cost?"],
+    "messy_data": ["How much does this cost?", "How can I contact the author?"],
+    "technical_details": ["What do we need to provide?", "How much does this cost?"],
 }
 
 _FOLLOW_UP_BLOCK_RE = re.compile(
@@ -243,13 +248,23 @@ def get_preset_fast_path(prompt: str, has_history: bool = False) -> Optional[str
     ):
         return PRESET_CACHE_DATA.get("top_wip")
 
-    # 7. Exact Buyer FAQ Button Presets (served from private GCS knowledge in < 1ms)
-    if p == "what do we need to provide to deploy this for our company?":
+    # 7. Exact Buyer FAQ Button & Follow-Up Presets (served from private GCS knowledge in < 1ms)
+    if p in ("what do we need to provide to deploy this for our company?", "what do we need to provide?"):
         return get_quick_answer("02_client_requirements.md")
-    if p == "how much does this cost and how long does implementation take?":
+    if p in ("how much does this cost and how long does implementation take?", "how much does this cost?", "how is pricing structured?"):
         return get_quick_answer("05_pricing_and_timeline.md")
-    if p == "how is our company data kept private and prevented from ai hallucinations?":
+    if p == "what does the optional retainer cover?":
+        return get_quick_answer("05_pricing_and_timeline.md", "optional retainer")
+    if p in ("how is our company data kept private and prevented from ai hallucinations?", "how is data kept secure?"):
         return get_quick_answer("04_security_and_ai_guardrails.md")
+    if p == "how does access control work?":
+        return get_quick_answer("04_security_and_ai_guardrails.md", "access control")
+    if p == "what tools do you integrate with?":
+        return get_quick_answer("03_integrations_and_freshness.md")
+    if p == "what if our data or spreadsheets are messy?":
+        return get_quick_answer("03_integrations_and_freshness.md", "messy data")
+    if p == "show technical details":
+        return get_quick_answer("01_offer_and_promise.md", "technical details")
 
     return None
 
@@ -271,12 +286,22 @@ def get_preset_suggestions(prompt: str, has_history: bool = False) -> List[str]:
         return PRESET_SUGGESTIONS["top_revenue"]
     if ("highest unbilled wip" in p) or ("top wip" in p) or ("highest unbilled" in p):
         return PRESET_SUGGESTIONS["top_wip"]
-    if p == "what do we need to provide to deploy this for our company?":
+    if p in ("what do we need to provide to deploy this for our company?", "what do we need to provide?"):
         return PRESET_SUGGESTIONS["deploy_this"]
-    if p == "how much does this cost and how long does implementation take?":
+    if p in ("how much does this cost and how long does implementation take?", "how much does this cost?", "how is pricing structured?"):
         return PRESET_SUGGESTIONS["pricing_timeline"]
-    if p == "how is our company data kept private and prevented from ai hallucinations?":
+    if p == "what does the optional retainer cover?":
+        return PRESET_SUGGESTIONS["retainer"]
+    if p in ("how is our company data kept private and prevented from ai hallucinations?", "how is data kept secure?"):
         return PRESET_SUGGESTIONS["data_security"]
+    if p == "how does access control work?":
+        return PRESET_SUGGESTIONS["access_control"]
+    if p == "what tools do you integrate with?":
+        return PRESET_SUGGESTIONS["integrations"]
+    if p == "what if our data or spreadsheets are messy?":
+        return PRESET_SUGGESTIONS["messy_data"]
+    if p == "show technical details":
+        return PRESET_SUGGESTIONS["technical_details"]
     return PRESET_SUGGESTIONS["author"]
 
 def process_chat_query(

@@ -240,17 +240,30 @@ class TestChatProxyDualToolWiring(unittest.TestCase):
             self.assertTrue(body["has_gemini_key"])
 
     def test_buyer_faq_button_uses_quick_answer_preset_cache(self):
-        status, body = main.process_chat_query(
-            prompt="What do we need to provide to deploy this for our company?",
-            context={"page": "overview"},
-            client_ip="127.0.0.96",
-            history=[],
-        )
-        self.assertEqual(status, 200)
-        self.assertEqual(body["model_used"], "preset-cache")
-        self.assertIn("- **", body["answer"])
-        self.assertEqual(body["session_remaining"], 40)
-        self.assertEqual(len(body["suggestions"]), 2)
+        prompts = [
+            "What do we need to provide to deploy this for our company?",
+            "How much does this cost and how long does implementation take?",
+            "What does the optional retainer cover?",
+            "How is our company data kept private and prevented from AI hallucinations?",
+            "How does access control work?",
+            "What tools do you integrate with?",
+            "What if our data or spreadsheets are messy?",
+            "Show technical details",
+        ]
+        for idx, q in enumerate(prompts):
+            with self.subTest(prompt=q):
+                status, body = main.process_chat_query(
+                    prompt=q,
+                    context={"page": "overview"},
+                    client_ip=f"127.0.0.{80 + idx}",
+                    history=[],
+                )
+                self.assertEqual(status, 200)
+                self.assertEqual(body["model_used"], "preset-cache")
+                self.assertIn("- **", body["answer"])
+                self.assertEqual(body["session_remaining"], 40)
+                self.assertEqual(len(body["suggestions"]), 2)
+                self.assertNotIn(" we ", f" {body['answer'].lower()} ")
 
 
 if __name__ == "__main__":
