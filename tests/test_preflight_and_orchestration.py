@@ -254,6 +254,16 @@ class TestCloudEntrypointProjectIdAndExitCode(unittest.TestCase):
                 self.assertEqual(defs_mod._resolve_gcp_project_id(), "demo-project-123")
 
 
+class TestShopifySourceDefaults(unittest.TestCase):
+    def test_rest_config_sets_replace_and_primary_key_id(self):
+        from sources.shopify.source import _build_rest_config
+
+        cfg = _build_rest_config("https://example.myshopify.com", "tok", ["products", "orders"])
+        defaults = cfg.get("resource_defaults", {})
+        self.assertEqual(defaults.get("primary_key"), "id")
+        self.assertEqual(defaults.get("write_disposition"), "replace")
+
+
 if __name__ == "__main__":
     unittest.main()
 

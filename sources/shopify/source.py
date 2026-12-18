@@ -62,6 +62,10 @@ def _build_rest_config(shop_url: str, access_token: str, resources: list) -> dic
                 "Content-Type": "application/json",
             }
         },
+        "resource_defaults": {
+            "primary_key": "id",
+            "write_disposition": "replace",
+        },
         "resources": selected
     }
 

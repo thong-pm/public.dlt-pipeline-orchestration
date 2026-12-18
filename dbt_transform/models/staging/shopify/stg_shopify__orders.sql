@@ -26,6 +26,28 @@ renamed as (
         fulfillment_status,
         cast(customer__id as {{ dbt.type_bigint() }}) as customer_id
     from source
+),
+
+deduped as (
+    select
+        *,
+        row_number() over (
+            partition by order_id
+            order by order_date desc
+        ) as _rn
+    from renamed
 )
 
-select * from renamed
+select
+    order_id,
+    order_number,
+    order_date,
+    total_amount,
+    subtotal_amount,
+    tax_amount,
+    currency_code,
+    financial_status,
+    fulfillment_status,
+    customer_id
+from deduped
+where _rn = 1
