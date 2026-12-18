@@ -576,6 +576,21 @@ def stream_chat_query(
 
     yield f"data: {json.dumps({'type': 'error', 'message': str(last_error), 'session_remaining': session_remaining})}\n\n"
 
+def get_readiness_status() -> Tuple[int, Dict[str, Any]]:
+    """Return safe readiness metadata without exposing secrets."""
+    has_gemini_key = bool(os.environ.get("GEMINI_API_KEY", "").strip())
+    docs, _ = load_knowledge_base()
+    status_code = 200 if has_gemini_key else 503
+    return status_code, {
+        "status": "ok" if has_gemini_key else "degraded",
+        "service": "cockpit-ai-chat",
+        "has_gemini_key": has_gemini_key,
+        "presets_loaded": len(PRESET_CACHE_DATA),
+        "knowledge_docs_loaded": len(docs),
+        "gcs_prefix": os.environ.get("GCS_COPILOT_PREFIX", "copilot"),
+    }
+
+
 def chat_handler(request):
     """Entry point for Google Cloud Functions (Gen 2) HTTP trigger."""
     headers = build_cors_headers()
@@ -585,7 +600,8 @@ def chat_handler(request):
 
     req_path = getattr(request, "path", "")
     if request.method == "GET" or req_path in ("/health", "health"):
-        return (json.dumps({"status": "ok", "service": "cockpit-ai-chat"}), 200, headers)
+        health_code, health_body = get_readiness_status()
+        return (json.dumps(health_body), health_code, headers)
 
     if req_path in ("/cache/warm", "cache/warm"):
         counts = reload_copilot_caches()

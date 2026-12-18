@@ -229,6 +229,16 @@ class TestChatProxyDualToolWiring(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(body["session_remaining"], 40)
 
+    def test_health_readiness_requires_gemini_api_key(self):
+        with patch.dict("os.environ", {"GEMINI_API_KEY": ""}, clear=False):
+            code, body = main.get_readiness_status()
+            self.assertEqual(code, 503)
+            self.assertFalse(body["has_gemini_key"])
+        with patch.dict("os.environ", {"GEMINI_API_KEY": "test-key"}, clear=False):
+            code, body = main.get_readiness_status()
+            self.assertEqual(code, 200)
+            self.assertTrue(body["has_gemini_key"])
+
 
 if __name__ == "__main__":
     unittest.main()
