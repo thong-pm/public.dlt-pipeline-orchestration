@@ -41,9 +41,9 @@ def load_local_env() -> None:
 load_local_env()
 
 rate_limiter = RateLimiter(
-    max_requests_per_minute=10,
+    max_requests_per_minute=20,
     max_requests_per_day=1000,
-    max_per_ip_per_minute=5
+    max_per_ip_per_minute=10
 )
 
 # Tool function exposed to Gemini

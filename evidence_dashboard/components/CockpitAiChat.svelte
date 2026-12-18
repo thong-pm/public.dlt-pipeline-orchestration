@@ -12,7 +12,7 @@
   let inputPrompt = '';
   let isLoading = false;
   let cooldownSeconds = 0;
-  let sessionRemaining = 35;
+  let sessionRemaining = 40;
   let errorMessage = '';
 
   let messages = [
@@ -195,7 +195,7 @@
 
       <!-- Session Allowance Banner -->
       <div class="bg-[#090e18] px-3 py-1.5 border-b border-[#1e293b] flex items-center justify-between text-[10px] text-gray-400">
-        <span>Session Allowance: <strong class="text-[#2dd4bf]">{sessionRemaining}</strong> / 35 queries left</span>
+        <span>Session Allowance: <strong class="text-[#2dd4bf]">{sessionRemaining}</strong> / 40 queries left</span>
         <span class="text-gray-500">Live BigQuery Grounding</span>
       </div>
 
@@ -268,7 +268,7 @@
           <input
             type="text"
             bind:value={inputPrompt}
-            placeholder={sessionRemaining <= 0 ? "Session limit reached (35 queries)." : cooldownSeconds > 0 ? `Please wait ${cooldownSeconds}s...` : "Ask about revenue, deals, margins..."}
+            placeholder={sessionRemaining <= 0 ? "Session limit reached (40 queries)." : cooldownSeconds > 0 ? `Please wait ${cooldownSeconds}s...` : "Ask about revenue, deals, margins..."}
             disabled={isLoading || cooldownSeconds > 0 || sessionRemaining <= 0}
             maxlength="300"
             class="flex-1 bg-[#090d16] border border-[#1e293b] rounded-lg px-3 py-2 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-[#0d9488] disabled:opacity-50"

@@ -73,10 +73,10 @@ class DistributedStore:
 class RateLimiter:
     def __init__(
         self,
-        max_requests_per_minute: int = 10,
+        max_requests_per_minute: int = 20,
         max_requests_per_day: int = 1000,
-        max_per_ip_per_minute: int = 5,
-        max_per_ip_per_day: int = 35
+        max_per_ip_per_minute: int = 10,
+        max_per_ip_per_day: int = 40
     ) -> None:
         self.max_rpm = max_requests_per_minute
         self.max_rpd = max_requests_per_day

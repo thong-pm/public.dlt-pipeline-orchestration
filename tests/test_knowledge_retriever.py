@@ -227,7 +227,7 @@ class TestChatProxyDualToolWiring(unittest.TestCase):
             history=[],
         )
         self.assertEqual(status, 200)
-        self.assertEqual(body["session_remaining"], 35)
+        self.assertEqual(body["session_remaining"], 40)
 
 
 if __name__ == "__main__":
