@@ -54,7 +54,9 @@ def _resolve_gcp_project_id() -> str:
     return "your-gcp-project-id"
 
 
-os.environ.setdefault("GCP_PROJECT_ID", _resolve_gcp_project_id())
+# GCP_PROJECT_ID env var (injected by Cloud Run/CI) is the source of truth; .dlt/secrets.toml is local fallback only.
+if not os.environ.get("GCP_PROJECT_ID", "").strip():
+    os.environ["GCP_PROJECT_ID"] = _resolve_gcp_project_id()
 os.environ.setdefault("BIGQUERY_DATASET", DATASET_ID)
 
 
@@ -258,6 +260,9 @@ def dbt_analytics_assets(
     context: AssetExecutionContext,
     dbt: DbtCliResource,
 ):
+    current_project = os.environ.get("GCP_PROJECT_ID", "").strip()
+    if not current_project or current_project == "your-gcp-project-id":
+        os.environ["GCP_PROJECT_ID"] = _resolve_gcp_project_id()
     yield from dbt.cli(["build", "--target", DAGSTER_TARGET], context=context).stream()
     if DAGSTER_TARGET == "prod" and dbt_project.manifest_path.exists():
         uploaded = upload_file_to_gcs(str(dbt_project.manifest_path), "dbt/prod/manifest.json")

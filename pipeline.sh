@@ -42,10 +42,10 @@ print(val if isinstance(val, (str, int, float)) else '')
   echo "${result:-$default}"
 }
 
-PROJECT=$(read_secret "gcp.project_id")
-REGION=$(read_secret "gcp.region" "us-central1")
-BUCKET=$(read_secret "gcp.token_bucket")
-JOB=$(read_secret "gcp.cloud_run_job" "dlt-pipeline-job")
+PROJECT="${GCP_PROJECT_ID:-$(read_secret "gcp.project_id")}"
+REGION="${GCP_REGION:-$(read_secret "gcp.region" "us-central1")}"
+BUCKET="${GCS_TOKEN_BUCKET:-$(read_secret "gcp.token_bucket")}"
+JOB="${CLOUD_RUN_JOB:-$(read_secret "gcp.cloud_run_job" "dlt-pipeline-job")}"
 GCLOUD=$(read_secret "gcp.gcloud_bin" "gcloud")
 DASHBOARD_BASE_PATH=$(read_config "dashboard.base_path" "")
 PREVIEW_PORT=$(read_config "dashboard.preview_port" "3000")
@@ -276,7 +276,7 @@ case "$COMMAND" in
     echo " ⚡ RUNNING DBT MODELS DIRECTLY (TARGET: $TARGET)"
     echo "======================================================================"
 
-    export GCP_PROJECT_ID="$PROJECT"
+    if [ -n "$PROJECT" ]; then export GCP_PROJECT_ID="$PROJECT"; fi
     if [ "$TARGET" = "local" ]; then export_pg_env; fi
 
     cd "$PROJECT_ROOT/dbt_transform"
@@ -293,7 +293,7 @@ case "$COMMAND" in
     echo "======================================================================"
     echo " 🧬 ZERO-COPY CLONING BIGQUERY dbt_prod -> dbt_dev"
     echo "======================================================================"
-    export GCP_PROJECT_ID="$PROJECT"
+    if [ -n "$PROJECT" ]; then export GCP_PROJECT_ID="$PROJECT"; fi
     export DBT_BIGQUERY_DATASET="dbt_dev"
     if [ -f "$PROJECT_ROOT/gcp-credentials.json" ]; then
       export GOOGLE_APPLICATION_CREDENTIALS="$PROJECT_ROOT/gcp-credentials.json"
@@ -321,7 +321,7 @@ print('Downloaded prod manifest.json from GCS.')
     echo "======================================================================"
     echo " 🛡️  RUNNING 6-GATE FULL-STACK PRE-PUSH VERIFICATION (TARGET: dbt_dev)"
     echo "======================================================================"
-    export GCP_PROJECT_ID="$PROJECT"
+    if [ -n "$PROJECT" ]; then export GCP_PROJECT_ID="$PROJECT"; fi
     export DBT_BIGQUERY_DATASET="dbt_dev"
     export BIGQUERY_DATASET="dbt_dev"
     if [ -f "$PROJECT_ROOT/gcp-credentials.json" ]; then
@@ -577,7 +577,7 @@ print('✓ Local DuckDB query against dbt_dev replica succeeded:', res)
     fi
 
     export DAGSTER_TARGET="$TARGET"
-    export GCP_PROJECT_ID="$PROJECT"
+    if [ -n "$PROJECT" ]; then export GCP_PROJECT_ID="$PROJECT"; fi
     export DAGSTER_HOME="$PROJECT_ROOT/.dagster_home"
     mkdir -p "$DAGSTER_HOME"
 
@@ -613,7 +613,14 @@ print('✓ Local DuckDB query against dbt_dev replica succeeded:', res)
     fi
 
     export DAGSTER_TARGET="$DBT_TARGET"
-    export GCP_PROJECT_ID="$PROJECT"
+    if [ -n "$PROJECT" ]; then
+      export GCP_PROJECT_ID="$PROJECT"
+    fi
+    if [ "$DBT_TARGET" != "local" ] && [ -z "${GCP_PROJECT_ID:-}" ]; then
+      echo "ERROR: GCP_PROJECT_ID is required for target '$DBT_TARGET' but is empty." >&2
+      exit 1
+    fi
+    echo "Target GCP project: ${GCP_PROJECT_ID:-local}"
     export DAGSTER_HOME="/tmp/dagster_home"
     mkdir -p "$DAGSTER_HOME"
 
@@ -624,15 +631,15 @@ print('✓ Local DuckDB query against dbt_dev replica succeeded:', res)
     (cd "$PROJECT_ROOT/dbt_transform" && $DBT_CMD deps --profiles-dir .) 2>&1 | tee -a "$LOG_FILE"
 
     echo "=== [2/2] Executing Dagster Pipeline Job ($DAGSTER_JOB, Target: $DAGSTER_TARGET) ===" | tee -a "$LOG_FILE"
-    rc=0
+    set +e
     $PYTHON_CMD -c "
 from orchestration.definitions import defs
 job = defs.resolve_job_def('$DAGSTER_JOB')
 result = job.execute_in_process()
 raise SystemExit(0 if result.success else 1)
-" > "$LOG_FILE.dagster" 2>&1 || rc=$?
-    cat "$LOG_FILE.dagster" | tee -a "$LOG_FILE"
-    rm -f "$LOG_FILE.dagster"
+" 2>&1 | tee -a "$LOG_FILE"
+    rc=${PIPESTATUS[0]}
+    set -e
 
     cd "$PROJECT_ROOT"
     $PYTHON_CMD -m utils.slack_notifier \

@@ -18,6 +18,7 @@ on:
       - 'Dockerfile'
       - 'pyproject.toml'
       - 'poetry.lock'
+      - 'pipeline.sh'
       - '.github/workflows/deploy-dashboard.yml'
   pull_request:
     branches:
@@ -36,6 +37,7 @@ on:
       - 'Dockerfile'
       - 'pyproject.toml'
       - 'poetry.lock'
+      - 'pipeline.sh'
       - '.github/workflows/deploy-dashboard.yml'
   workflow_dispatch:
   schedule:
@@ -137,7 +139,7 @@ jobs:
           if echo "$DIFF_FILES" | grep -qE '^(deploy/gcp/chat_proxy/|scripts/.*copilot.*\.py)'; then
             COPILOT_CHANGED="true"
           fi
-          if echo "$DIFF_FILES" | grep -qE '^(sources/|runners/|orchestration/|utils/|Dockerfile|pyproject\.toml|poetry\.lock|scripts/simulate_daily_saas\.py)'; then
+          if [ -n "$DIFF_FILES" ] && echo "$DIFF_FILES" | grep -qvE '^(evidence_dashboard/|deploy/gcp/chat_proxy/|infra/|docs/|tests/|\.agents/|\.github/|[^/]+\.md$|\.gitignore$|LICENSE$)'; then
             JOB_CHANGED="true"
           fi
           if echo "$DIFF_FILES" | grep -qE '^(evidence_dashboard/|\.github/workflows/deploy-dashboard\.yml)'; then

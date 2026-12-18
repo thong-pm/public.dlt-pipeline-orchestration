@@ -156,6 +156,10 @@ resource "google_cloud_run_v2_job" "elt_job" {
           name  = "ENABLE_DAILY_SIMULATOR"
           value = "true"
         }
+        env {
+          name  = "PYTHONUNBUFFERED"
+          value = "1"
+        }
       }
     }
   }
