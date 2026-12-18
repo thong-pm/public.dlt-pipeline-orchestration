@@ -14,6 +14,22 @@ renamed as (
         lifecyclestage as lifecycle_stage,
         cast(total_revenue as {{ dbt.type_numeric() }}) as total_revenue
     from source
+),
+
+deduped as (
+    select
+        *,
+        row_number() over (
+            partition by company_id
+            order by company_id
+        ) as _rn
+    from renamed
 )
 
-select * from renamed
+select
+    company_id,
+    company_name,
+    lifecycle_stage,
+    total_revenue
+from deduped
+where _rn = 1

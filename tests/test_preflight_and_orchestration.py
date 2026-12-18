@@ -256,13 +256,17 @@ class TestCloudEntrypointProjectIdAndExitCode(unittest.TestCase):
 
 
 class TestDltSourceWriteDispositions(unittest.TestCase):
-    def test_shopify_rest_config_sets_replace_and_primary_key_id(self):
+    def test_shopify_rest_config_sets_merge_incremental_and_primary_key_id(self):
         from sources.shopify.source import _build_rest_config
 
         cfg = _build_rest_config("https://example.myshopify.com", "tok", ["products", "orders"])
         defaults = cfg.get("resource_defaults", {})
-        self.assertIn(defaults.get("write_disposition"), ("replace", "merge"))
-        self.assertTrue(defaults.get("primary_key"))
+        self.assertEqual(defaults.get("write_disposition"), "merge")
+        self.assertEqual(defaults.get("primary_key"), "id")
+        for res in cfg.get("resources", []):
+            inc = res["endpoint"]["incremental"]
+            self.assertEqual(inc["cursor_path"], "updated_at")
+            self.assertEqual(inc["start_param"], "updated_at_min")
 
     def test_all_dlt_resources_declare_explicit_non_append_write_disposition(self):
         repo_root = Path(__file__).resolve().parent.parent

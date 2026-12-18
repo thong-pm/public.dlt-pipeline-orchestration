@@ -16,6 +16,23 @@ renamed as (
         lastname as last_name,
         closedate as closed_at
     from source
+),
+
+deduped as (
+    select
+        *,
+        row_number() over (
+            partition by contact_id
+            order by closed_at desc
+        ) as _rn
+    from renamed
 )
 
-select * from renamed
+select
+    contact_id,
+    email,
+    first_name,
+    last_name,
+    closed_at
+from deduped
+where _rn = 1

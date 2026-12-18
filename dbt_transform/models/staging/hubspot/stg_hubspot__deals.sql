@@ -32,6 +32,31 @@ renamed as (
         cast(hs_forecast_amount as {{ dbt.type_numeric() }}) as forecast_amount,
         cast(hs_cost_of_goods_sold as {{ dbt.type_numeric() }}) as cost_of_goods_sold
     from source
+),
+
+deduped as (
+    select
+        *,
+        row_number() over (
+            partition by deal_id
+            order by notes_last_updated_at desc, closed_at desc
+        ) as _rn
+    from renamed
 )
 
-select * from renamed
+select
+    deal_id,
+    deal_name,
+    deal_stage,
+    amount,
+    currency_code,
+    owner_id,
+    num_notes,
+    notes_last_updated_at,
+    closed_won_reason,
+    closed_at,
+    probability,
+    forecast_amount,
+    cost_of_goods_sold
+from deduped
+where _rn = 1

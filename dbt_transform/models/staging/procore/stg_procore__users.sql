@@ -12,6 +12,25 @@ renamed as (
         is_active,
         job_title
     from source
+),
+
+deduped as (
+    select
+        *,
+        row_number() over (
+            partition by user_id
+            order by user_id
+        ) as _rn
+    from renamed
 )
 
-select * from renamed
+select
+    user_id,
+    user_name,
+    first_name,
+    last_name,
+    email,
+    is_active,
+    job_title
+from deduped
+where _rn = 1
