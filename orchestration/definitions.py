@@ -123,6 +123,9 @@ def _execute_dlt_source(
         full_refresh = bool(config.get("pipeline", {}).get("full_refresh", False))
 
     auth_status = run_preflight(sources=[source_name])
+    if source_name in ("xero", "procore"):
+        # Persist any OAuth token rotated during preflight immediately, even if this source skips below.
+        upload_secrets()
     if not auth_status.get(source_name, False):
         context.log.warning(
             f"Preflight authentication check failed or expired for '{source_name}'. "

@@ -73,11 +73,15 @@ jobs:
             echo "BQ_DATASET=dbt_prod" >> "$GITHUB_ENV"
             echo "BASE_PATH=/${{ github.event.repository.name }}" >> "$GITHUB_ENV"
             echo "DEPLOY_SUBFOLDER=" >> "$GITHUB_ENV"
+            echo "COPILOT_FN=cockpit-ai-chat" >> "$GITHUB_ENV"
+            echo "GCS_COPILOT_PREFIX=copilot" >> "$GITHUB_ENV"
           else
             echo "DBT_TARGET=dev" >> "$GITHUB_ENV"
             echo "BQ_DATASET=dbt_dev" >> "$GITHUB_ENV"
             echo "BASE_PATH=/${{ github.event.repository.name }}/staging" >> "$GITHUB_ENV"
             echo "DEPLOY_SUBFOLDER=staging" >> "$GITHUB_ENV"
+            echo "COPILOT_FN=cockpit-ai-chat-staging" >> "$GITHUB_ENV"
+            echo "GCS_COPILOT_PREFIX=copilot-staging" >> "$GITHUB_ENV"
           fi
 
           python3 - << 'PYEOF' >> "$GITHUB_ENV"
@@ -285,7 +289,7 @@ jobs:
           " || true
           fi
 
-      - name: "Sync AI Copilot DuckDB, Preset Cache & Deploy Cloud Function (dry-run on dev, deploy on main)"
+      - name: "Sync AI Copilot DuckDB, Preset Cache & Deploy Cloud Function (dry-run on PR, deploy staging/prod)"
         if: steps.changes.outputs.copilot == 'true' || steps.changes.outputs.dbt == 'true'
         env:
           BIGQUERY_DATASET: ${{ env.BQ_DATASET }}
@@ -294,28 +298,31 @@ jobs:
           python scripts/export_copilot_duckdb.py
           python scripts/warm_copilot_cache.py
 
-          if [ "${{ github.event_name }}" != "pull_request" ] && [ "${{ github.ref }}" = "refs/heads/main" ]; then
+          if [ "${{ github.event_name }}" != "pull_request" ] && ( [ "${{ github.ref }}" = "refs/heads/main" ] || [ "${{ github.ref }}" = "refs/heads/dev" ] ); then
             if [ -n "${GCS_TOKEN_BUCKET:-}" ]; then
               python3 -c "
           import os
           from google.cloud import storage
+          prefix = os.environ['GCS_COPILOT_PREFIX']
           bucket = storage.Client().bucket(os.environ['GCS_TOKEN_BUCKET'])
-          bucket.blob('copilot/copilot_warehouse.duckdb').upload_from_filename('deploy/gcp/chat_proxy/copilot_warehouse.duckdb')
-          bucket.blob('copilot/copilot_preset_cache.json').upload_from_filename('deploy/gcp/chat_proxy/copilot_preset_cache.json')
-          print('Uploaded Copilot artifacts to GCS.')
+          bucket.blob(f'{prefix}/copilot_warehouse.duckdb').upload_from_filename('deploy/gcp/chat_proxy/copilot_warehouse.duckdb')
+          bucket.blob(f'{prefix}/copilot_preset_cache.json').upload_from_filename('deploy/gcp/chat_proxy/copilot_preset_cache.json')
+          print(f'Uploaded Copilot artifacts to gs://{bucket.name}/{prefix}/.')
           " || true
             fi
 
             if [ "${{ steps.changes.outputs.copilot }}" = "true" ]; then
-              ENV_VARS="GCP_PROJECT_ID=${GCP_PROJECT_ID},BIGQUERY_DATASET=dbt_prod"
+              if [ -z "${GEMINI_API_KEY:-}" ]; then
+                echo "❌ Error: GEMINI_API_KEY secret is not configured in GitHub Actions."
+                exit 1
+              fi
+
+              ENV_VARS="GCP_PROJECT_ID=${GCP_PROJECT_ID},BIGQUERY_DATASET=${BQ_DATASET},GCS_COPILOT_PREFIX=${GCS_COPILOT_PREFIX},GEMINI_API_KEY=${GEMINI_API_KEY}"
               if [ -n "${GCS_TOKEN_BUCKET:-}" ]; then
                 ENV_VARS="${ENV_VARS},GCS_TOKEN_BUCKET=${GCS_TOKEN_BUCKET}"
               fi
-              if [ -n "${GEMINI_API_KEY:-}" ]; then
-                ENV_VARS="${ENV_VARS},GEMINI_API_KEY=${GEMINI_API_KEY}"
-              fi
 
-              gcloud functions deploy cockpit-ai-chat \
+              gcloud functions deploy "${COPILOT_FN}" \
                 --gen2 \
                 --project="${GCP_PROJECT_ID}" \
                 --region="${GCP_REGION}" \
@@ -328,9 +335,17 @@ jobs:
                 --memory=512Mi \
                 --timeout=60s \
                 --max-instances=5
+
+              FN_URI=$(gcloud functions describe "${COPILOT_FN}" \
+                --gen2 \
+                --project="${GCP_PROJECT_ID}" \
+                --region="${GCP_REGION}" \
+                --format='value(serviceConfig.uri)')
+              echo "=== Post-Deploy Smoke Test: ${FN_URI} ==="
+              python3 scripts/smoke_test_copilot.py "${FN_URI}"
             fi
           else
-            echo "Dry-run verified against ${BIGQUERY_DATASET} (GCS upload & Cloud Function deploy skipped outside main)."
+            echo "Dry-run verified against ${BIGQUERY_DATASET} (GCS upload & Cloud Function deploy skipped on PR)."
           fi
 
       - name: "Gate 3: URL Routing Tests & Evidence Build"

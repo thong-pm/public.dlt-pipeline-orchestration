@@ -2,9 +2,11 @@
 
 import json
 import os
+import re
 import sys
 import time
-from typing import Any, Dict, Tuple, Optional
+from datetime import datetime, timezone
+from typing import Any, Dict, List, Tuple, Optional
 from google import genai
 from google.genai import types
 
@@ -13,6 +15,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 
 from semantic_catalog import SYSTEM_INSTRUCTION
 from rate_limiter import RateLimiter
+from knowledge_retriever import get_quick_answer, load_knowledge_base, lookup_solution_docs
 try:
     from duckdb_executor import download_gcs_copilot_artifact, run_analytical_query
 except Exception:
@@ -38,9 +41,9 @@ def load_local_env() -> None:
 load_local_env()
 
 rate_limiter = RateLimiter(
-    max_requests_per_minute=10,
+    max_requests_per_minute=20,
     max_requests_per_day=1000,
-    max_per_ip_per_minute=5
+    max_per_ip_per_minute=10
 )
 
 # Tool function exposed to Gemini
@@ -102,6 +105,67 @@ def load_preset_cache_from_disk() -> None:
 
 load_preset_cache_from_disk()
 
+
+def reload_copilot_caches() -> Dict[str, int]:
+    """Hot-reload preset responses, private sales knowledge docs, and clear dynamic TTL cache."""
+    load_preset_cache_from_disk()
+    docs, _ = load_knowledge_base(force_reload=True)
+    RESPONSE_CACHE.clear()
+    return {
+        "presets_loaded": len(PRESET_CACHE_DATA),
+        "knowledge_docs_loaded": len(docs),
+    }
+
+
+PRESET_SUGGESTIONS: Dict[str, List[str]] = {
+    "greeting": ["What can you analyze?", "What do I need to deploy this?"],
+    "author": ["What do I need to provide?", "How is pricing structured?"],
+    "capabilities": ["Show top revenue drivers", "What do I need to provide?"],
+    "xero_overdue": ["List top 5 stalled deals", "Show YTD cash collected by BU"],
+    "hubspot_stalled": ["Who owes the overdue invoice?", "Show win rate by deal stage"],
+    "procore_backlog": ["Which projects have top WIP?", "Show margin fade by BU"],
+    "top_revenue": ["Break down revenue by region", "Show margin fade by BU"],
+    "top_wip": ["Show WIP backlog by BU", "Show active project count"],
+    "deploy_this": ["How much does this cost?", "What tools do you integrate with?"],
+    "pricing_timeline": ["What does the optional retainer cover?", "How can I contact the author?"],
+    "retainer": ["What do we need to provide?", "How can I contact the author?"],
+    "data_security": ["How does access control work?", "Show technical details"],
+    "access_control": ["What do we need to provide?", "How can I contact the author?"],
+    "integrations": ["What if our data or spreadsheets are messy?", "How much does this cost?"],
+    "messy_data": ["How much does this cost?", "How can I contact the author?"],
+    "technical_details": ["What do we need to provide?", "How much does this cost?"],
+}
+
+_FOLLOW_UP_BLOCK_RE = re.compile(
+    r"(?:\n|\r|\s)*(?:`|\*\*)?\[FOLLOW_UPS:\s*(.*?)\](?:`|\*\*)?\s*$",
+    re.IGNORECASE | re.DOTALL,
+)
+_FOLLOW_UP_TRUNCATED_RE = re.compile(r"(?:\n|\r|\s)*\[FOLLOW_UPS:.*$", re.IGNORECASE | re.DOTALL)
+
+
+def parse_follow_ups(raw_text: str) -> Tuple[str, List[str]]:
+    """Strip [FOLLOW_UPS: q1 | q2] footer from model output and return (clean_text, suggestions)."""
+    text = (raw_text or "").strip()
+    if not text:
+        return "", []
+
+    suggestions: List[str] = []
+    match = _FOLLOW_UP_BLOCK_RE.search(text)
+    if match:
+        raw_items = match.group(1).strip()
+        text = text[: match.start()].strip()
+        for item in raw_items.split("|"):
+            cleaned = item.strip().strip("`\"'*-• ").strip()
+            if cleaned and len(cleaned) <= 80 and cleaned not in suggestions:
+                suggestions.append(cleaned)
+            if len(suggestions) >= 2:
+                break
+    else:
+        text = _FOLLOW_UP_TRUNCATED_RE.sub("", text).strip()
+
+    return text, suggestions
+
+
 def get_preset_fast_path(prompt: str, has_history: bool = False) -> Optional[str]:
     """Return pipeline-grounded warehouse responses for fixed copilot prompts in < 1ms."""
     p = prompt.strip().lower()
@@ -134,33 +198,19 @@ def get_preset_fast_path(prompt: str, has_history: bool = False) -> Optional[str
         )
         if is_exact_author_intent:
             return PRESET_CACHE_DATA.get("author") or (
-                "You can contact the dashboard author, Thong Pham (TPM Data), via:\n"
+                "You can contact the dashboard author, Thong Pham (independent data engineer), via:\n"
                 "- **Email**: thong@tpm-data.com\n"
                 "- **Website**: https://www.tpm-data.com/\n\n"
                 "Feel free to reach out for inquiries regarding automated ELT pipelines, dbt modeling, and modern data architecture."
             )
 
-    # 2. Capabilities overview (only if no negation)
+    # 2. Capabilities overview (concise)
     if not has_negation and any(k in p for k in ["what can you do", "what do you do", "capabilities", "what are you capable"]):
         return (
-            "As the Executive Cockpit Analytical AI Assistant, I help executives query and analyze data from our analytics data warehouse.\n\n"
-            "Here are the main capabilities and data domains I can assist you with:\n\n"
-            "1. **Executive Performance Cockpit** (`fct_executive_cockpit`):\n"
-            "- Review billed revenue, job costs, and gross profit amounts.\n"
-            "- Analyze realized gross margins versus sold margins and track margin fade.\n"
-            "- Monitor cash collections, net cash flow, and lead-to-cash cycle days.\n"
-            "- Track active project counts across business units ('Corporate', 'Commercial', 'Residential') and regions ('North America', 'EMEA', 'APAC').\n\n"
-            "2. **Sales Pipeline & Deals** (`fct_pipeline`):\n"
-            "- Inspect HubSpot CRM opportunities, deal stages, and total deal amounts.\n"
-            "- Review win/loss reasons and active pipeline values.\n\n"
-            "3. **Revenue & Billing** (`fct_revenue` & `stg_xero__invoices`):\n"
-            "- Analyze granular billing transactions across source systems (HubSpot, Xero, Shopify, Procore).\n"
-            "- Check accounts receivable invoice ledgers, outstanding amounts due, and payment status.\n\n"
-            "4. **Operations & Catalogs** (`dim_projects`, `dim_customers`, `dim_products`):\n"
-            "- Track operational and construction projects consolidated from Procore.\n"
-            "- Look up customer master records across HubSpot and Xero.\n"
-            "- Review Shopify product catalogs, pricing, and inventory variants.\n\n"
-            "How can I help you analyze the data today?"
+            "I can help with two things:\n"
+            "- **Demo Warehouse Analytics**: Query billed revenue, margin fade, HubSpot pipeline, Xero overdue AR, Procore WIP, and Shopify catalog.\n"
+            "- **Solution & Deployment Inquiries**: Explain supported integrations, onboarding requirements, security/AI guardrails, timeline, and pricing structure.\n\n"
+            "What would you like to check first?"
         )
 
     # 3. Signal 1: Xero Overdue Invoice
@@ -198,7 +248,61 @@ def get_preset_fast_path(prompt: str, has_history: bool = False) -> Optional[str
     ):
         return PRESET_CACHE_DATA.get("top_wip")
 
+    # 7. Exact Buyer FAQ Button & Follow-Up Presets (served from private GCS knowledge in < 1ms)
+    if p in ("what do we need to provide to deploy this for our company?", "what do we need to provide?"):
+        return get_quick_answer("02_client_requirements.md")
+    if p in ("how much does this cost and how long does implementation take?", "how much does this cost?", "how is pricing structured?"):
+        return get_quick_answer("05_pricing_and_timeline.md")
+    if p == "what does the optional retainer cover?":
+        return get_quick_answer("05_pricing_and_timeline.md", "optional retainer")
+    if p in ("how is our company data kept private and prevented from ai hallucinations?", "how is data kept secure?"):
+        return get_quick_answer("04_security_and_ai_guardrails.md")
+    if p == "how does access control work?":
+        return get_quick_answer("04_security_and_ai_guardrails.md", "access control")
+    if p == "what tools do you integrate with?":
+        return get_quick_answer("03_integrations_and_freshness.md")
+    if p == "what if our data or spreadsheets are messy?":
+        return get_quick_answer("03_integrations_and_freshness.md", "messy data")
+    if p == "show technical details":
+        return get_quick_answer("01_offer_and_promise.md", "technical details")
+
     return None
+
+
+def get_preset_suggestions(prompt: str, has_history: bool = False) -> List[str]:
+    """Return curated next-step follow-up chips matching a preset fast-path prompt."""
+    p = prompt.strip().lower()
+    if not has_history and p in ["hey", "hello", "hi", "hey!", "hello!", "hi!"]:
+        return PRESET_SUGGESTIONS["greeting"]
+    if any(k in p for k in ["what can you do", "what do you do", "capabilities", "what are you capable"]):
+        return PRESET_SUGGESTIONS["capabilities"]
+    if ("xero" in p and "overdue" in p) or ("who owes" in p and "invoice" in p) or ("overdue invoice" in p):
+        return PRESET_SUGGESTIONS["xero_overdue"]
+    if ("stalled" in p and "deal" in p) or ("stalled deals" in p) or ("top 5 stalled" in p):
+        return PRESET_SUGGESTIONS["hubspot_stalled"]
+    if ("backlog" in p and "business unit" in p) or ("procore backlog" in p) or ("wip backlog" in p):
+        return PRESET_SUGGESTIONS["procore_backlog"]
+    if ("top revenue" in p) or ("revenue drivers" in p):
+        return PRESET_SUGGESTIONS["top_revenue"]
+    if ("highest unbilled wip" in p) or ("top wip" in p) or ("highest unbilled" in p):
+        return PRESET_SUGGESTIONS["top_wip"]
+    if p in ("what do we need to provide to deploy this for our company?", "what do we need to provide?"):
+        return PRESET_SUGGESTIONS["deploy_this"]
+    if p in ("how much does this cost and how long does implementation take?", "how much does this cost?", "how is pricing structured?"):
+        return PRESET_SUGGESTIONS["pricing_timeline"]
+    if p == "what does the optional retainer cover?":
+        return PRESET_SUGGESTIONS["retainer"]
+    if p in ("how is our company data kept private and prevented from ai hallucinations?", "how is data kept secure?"):
+        return PRESET_SUGGESTIONS["data_security"]
+    if p == "how does access control work?":
+        return PRESET_SUGGESTIONS["access_control"]
+    if p == "what tools do you integrate with?":
+        return PRESET_SUGGESTIONS["integrations"]
+    if p == "what if our data or spreadsheets are messy?":
+        return PRESET_SUGGESTIONS["messy_data"]
+    if p == "show technical details":
+        return PRESET_SUGGESTIONS["technical_details"]
+    return PRESET_SUGGESTIONS["author"]
 
 def process_chat_query(
     prompt: str,
@@ -206,8 +310,8 @@ def process_chat_query(
     client_ip: str,
     history: Optional[list] = None
 ) -> Tuple[int, Dict[str, Any]]:
-    # 1. Rate limiting check
-    allowed, rate_msg, session_remaining = rate_limiter.check(client_ip)
+    # 1. Per-minute spam check (do not consume daily quota until a live LLM call is needed)
+    allowed, rate_msg, session_remaining = rate_limiter.check(client_ip, consume_daily=False)
     if not allowed:
         return 429, {
             "error": "Rate limit exceeded",
@@ -223,11 +327,10 @@ def process_chat_query(
     if preset_answer:
         return 200, {
             "answer": preset_answer,
+            "suggestions": get_preset_suggestions(prompt, has_history=has_history),
             "model_used": "preset-cache",
             "session_remaining": session_remaining
         }
-
-    has_history = bool(history and len(history) > 0)
 
     # 3. Dynamic TTL response cache check (only for standalone first-turn queries)
     cache_key = f"{prompt.strip().lower()}::{context.get('page','overview')}::{context.get('business_unit','All')}::{context.get('region','All')}::{context.get('time_filter','ytd')}"
@@ -240,16 +343,26 @@ def process_chat_query(
                 "model_used": f"{cached_payload.get('model_used', 'gemini')} (cache)"
             }
 
-    # 4. Prepare user prompt with dashboard UI state if present
+    # 4. Consume daily quota only for live Gemini calls
+    allowed, rate_msg, session_remaining = rate_limiter.check(client_ip, consume_daily=True)
+    if not allowed:
+        return 429, {
+            "error": "Rate limit exceeded",
+            "message": rate_msg,
+            "session_remaining": session_remaining
+        }
+
+    # 5. Prepare user prompt with dashboard UI state if present
     context_str = ""
     if context:
         page = context.get("page", "overview")
         time_filter = context.get("time_filter", "ytd")
         bu = context.get("business_unit", "All")
         region = context.get("region", "All")
+        ref_date = datetime.now(timezone.utc).strftime("%Y-%m-%d")
         context_str = (
             f"[Dashboard Context: Page={page}, "
-            f"TimeFilter={time_filter}, BusinessUnit={bu}, Region={region}, ReferenceDate=2026-06-15]\n"
+            f"TimeFilter={time_filter}, BusinessUnit={bu}, Region={region}, ReferenceDate={ref_date}]\n"
         )
         if "signals" in context and isinstance(context["signals"], dict):
             sig = context["signals"]
@@ -262,8 +375,8 @@ def process_chat_query(
     if has_history and prompt.strip().lower() in ["yes", "yeah", "yep", "sure", "ok", "okay", "proceed", "go ahead", "do it"]:
         follow_up_hint = (
             "[Directive: The user confirmed 'yes' to your previous offer. Do NOT ask for clarification or repeat your previous question. "
-            "Immediately execute an analytical query for the most prominent option, such as top clients by billed revenue or customers from dim_customers, "
-            "and present the factual records.]\n"
+            "If your previous message offered a solution/deployment topic, call lookup_solution_docs and answer it concisely. "
+            "If it offered warehouse data, execute the analytical query and present the factual records.]\n"
         )
 
     full_user_content = f"{context_str}{follow_up_hint}User question: {prompt}"
@@ -291,9 +404,10 @@ def process_chat_query(
                 "model": model_name,
                 "config": types.GenerateContentConfig(
                     system_instruction=SYSTEM_INSTRUCTION,
-                    tools=[execute_analytical_query],
+                    tools=[execute_analytical_query, lookup_solution_docs],
                     automatic_function_calling=types.AutomaticFunctionCallingConfig(maximum_remote_calls=3),
-                    temperature=0.2
+                    temperature=0.2,
+                    max_output_tokens=400,
                 )
             }
             if chat_history:
@@ -330,7 +444,7 @@ def process_chat_query(
 
                 synthesis_prompt = types.Content(
                     role="user",
-                    parts=[types.Part.from_text(text="Synthesize the findings from the query results above and answer the user's question directly. If no matching records were found, state clearly that no records exist in the database.")]
+                    parts=[types.Part.from_text(text="Synthesize the findings from the tool results above and answer the user's question directly. If querying warehouse data and no matching records were found, state clearly that no records exist in the database.")]
                 )
                 try:
                     forced_response = client.models.generate_content(
@@ -345,14 +459,19 @@ def process_chat_query(
                 raise RuntimeError(f"{model_name} generated no textual response; falling back to secondary model")
 
             if answer_text.strip():
+                clean_answer, suggestions = parse_follow_ups(answer_text)
+                if not clean_answer:
+                    clean_answer = answer_text.strip()
                 # Save into dynamic TTL response cache for standalone first-turn queries
                 if not has_history:
                     RESPONSE_CACHE[cache_key] = (time.time(), {
-                        "answer": answer_text.strip(),
+                        "answer": clean_answer,
+                        "suggestions": suggestions,
                         "model_used": model_name
                     })
                 return 200, {
-                    "answer": answer_text.strip(),
+                    "answer": clean_answer,
+                    "suggestions": suggestions,
                     "model_used": model_name,
                     "session_remaining": session_remaining
                 }
@@ -373,7 +492,7 @@ def stream_chat_query(
     history: Optional[list] = None
 ):
     """Yield Server-Sent Events (SSE) data chunks for real-time token streaming."""
-    allowed, rate_msg, session_remaining = rate_limiter.check(client_ip)
+    allowed, rate_msg, session_remaining = rate_limiter.check(client_ip, consume_daily=False)
     if not allowed:
         yield f"data: {json.dumps({'type': 'error', 'message': rate_msg, 'session_remaining': session_remaining})}\n\n"
         return
@@ -383,8 +502,9 @@ def stream_chat_query(
     # 1. Preset fast-path check
     preset_answer = get_preset_fast_path(prompt, has_history=has_history)
     if preset_answer:
+        preset_suggestions = get_preset_suggestions(prompt, has_history=has_history)
         yield f"data: {json.dumps({'type': 'chunk', 'text': preset_answer, 'model': 'preset-cache'})}\n\n"
-        yield f"data: {json.dumps({'type': 'done', 'session_remaining': session_remaining, 'model_used': 'preset-cache'})}\n\n"
+        yield f"data: {json.dumps({'type': 'done', 'session_remaining': session_remaining, 'model_used': 'preset-cache', 'suggestions': preset_suggestions})}\n\n"
         return
 
     # 2. Dynamic response cache check
@@ -393,21 +513,29 @@ def stream_chat_query(
         cached_time, cached_payload = RESPONSE_CACHE[cache_key]
         if time.time() - cached_time < CACHE_TTL_SECONDS:
             cached_text = cached_payload.get("answer", "")
+            cached_suggestions = cached_payload.get("suggestions", [])
             model_tag = f"{cached_payload.get('model_used', 'gemini')} (cache)"
             yield f"data: {json.dumps({'type': 'chunk', 'text': cached_text, 'model': model_tag})}\n\n"
-            yield f"data: {json.dumps({'type': 'done', 'session_remaining': session_remaining, 'model_used': model_tag})}\n\n"
+            yield f"data: {json.dumps({'type': 'done', 'session_remaining': session_remaining, 'model_used': model_tag, 'suggestions': cached_suggestions})}\n\n"
             return
 
-    # 3. Build prompt and context
+    # 3. Consume daily quota only for live Gemini calls
+    allowed, rate_msg, session_remaining = rate_limiter.check(client_ip, consume_daily=True)
+    if not allowed:
+        yield f"data: {json.dumps({'type': 'error', 'message': rate_msg, 'session_remaining': session_remaining})}\n\n"
+        return
+
+    # 4. Build prompt and context
     context_str = ""
     if context:
         page = context.get("page", "overview")
         time_filter = context.get("time_filter", "ytd")
         bu = context.get("business_unit", "All")
         region = context.get("region", "All")
+        ref_date = datetime.now(timezone.utc).strftime("%Y-%m-%d")
         context_str = (
             f"[Dashboard Context: Page={page}, "
-            f"TimeFilter={time_filter}, BusinessUnit={bu}, Region={region}, ReferenceDate=2026-06-15]\n"
+            f"TimeFilter={time_filter}, BusinessUnit={bu}, Region={region}, ReferenceDate={ref_date}]\n"
         )
         if "signals" in context and isinstance(context["signals"], dict):
             sig = context["signals"]
@@ -447,9 +575,10 @@ def stream_chat_query(
                 "model": model_name,
                 "config": types.GenerateContentConfig(
                     system_instruction=SYSTEM_INSTRUCTION,
-                    tools=[execute_analytical_query],
+                    tools=[execute_analytical_query, lookup_solution_docs],
                     automatic_function_calling=types.AutomaticFunctionCallingConfig(maximum_remote_calls=3),
-                    temperature=0.2
+                    temperature=0.2,
+                    max_output_tokens=400,
                 )
             }
             if chat_history:
@@ -474,18 +603,35 @@ def stream_chat_query(
                         yield f"data: {json.dumps({'type': 'chunk', 'text': final_text, 'model': model_name})}\n\n"
 
             if final_text:
+                clean_final, suggestions = parse_follow_ups(final_text)
                 if not has_history:
                     RESPONSE_CACHE[cache_key] = (time.time(), {
-                        "answer": final_text,
+                        "answer": clean_final or final_text,
+                        "suggestions": suggestions,
                         "model_used": model_name
                     })
-                yield f"data: {json.dumps({'type': 'done', 'session_remaining': session_remaining, 'model_used': model_name})}\n\n"
+                yield f"data: {json.dumps({'type': 'done', 'session_remaining': session_remaining, 'model_used': model_name, 'suggestions': suggestions})}\n\n"
                 return
         except Exception as exc:
             last_error = exc
             continue
 
     yield f"data: {json.dumps({'type': 'error', 'message': str(last_error), 'session_remaining': session_remaining})}\n\n"
+
+def get_readiness_status() -> Tuple[int, Dict[str, Any]]:
+    """Return safe readiness metadata without exposing secrets."""
+    has_gemini_key = bool(os.environ.get("GEMINI_API_KEY", "").strip())
+    docs, _ = load_knowledge_base()
+    status_code = 200 if has_gemini_key else 503
+    return status_code, {
+        "status": "ok" if has_gemini_key else "degraded",
+        "service": "cockpit-ai-chat",
+        "has_gemini_key": has_gemini_key,
+        "presets_loaded": len(PRESET_CACHE_DATA),
+        "knowledge_docs_loaded": len(docs),
+        "gcs_prefix": os.environ.get("GCS_COPILOT_PREFIX", "copilot"),
+    }
+
 
 def chat_handler(request):
     """Entry point for Google Cloud Functions (Gen 2) HTTP trigger."""
@@ -496,11 +642,12 @@ def chat_handler(request):
 
     req_path = getattr(request, "path", "")
     if request.method == "GET" or req_path in ("/health", "health"):
-        return (json.dumps({"status": "ok", "service": "cockpit-ai-chat"}), 200, headers)
+        health_code, health_body = get_readiness_status()
+        return (json.dumps(health_body), health_code, headers)
 
     if req_path in ("/cache/warm", "cache/warm"):
-        load_preset_cache_from_disk()
-        return (json.dumps({"status": "cache_warmed", "presets_loaded": len(PRESET_CACHE_DATA)}), 200, headers)
+        counts = reload_copilot_caches()
+        return (json.dumps({"status": "cache_warmed", **counts}), 200, headers)
 
     if request.method != "POST":
         return (json.dumps({"error": "Method not allowed. Use POST."}), 405, headers)

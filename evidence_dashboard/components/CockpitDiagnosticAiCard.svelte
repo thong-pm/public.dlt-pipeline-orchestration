@@ -11,11 +11,12 @@
   let inputPrompt = '';
   let isLoading = false;
   let cooldownSeconds = 0;
-  let sessionRemaining = 20;
+  let sessionRemaining = 40;
   let errorMessage = '';
   let isAiInfoOpen = false;
 
   const CLOUD_FUNCTION_DEFAULT = 'https://cockpit-ai-chat-p3lkd3llha-uc.a.run.app/chat';
+  const CLOUD_FUNCTION_STAGING = 'https://cockpit-ai-chat-staging-p3lkd3llha-uc.a.run.app/chat';
   const LOCAL_DEV_DEFAULT = 'http://127.0.0.1:8090/chat';
   let activeEndpoint = CLOUD_FUNCTION_DEFAULT;
 
@@ -37,7 +38,8 @@
   onMount(() => {
     if (browser) {
       const isDevServer = (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') && window.location.port === '3000';
-      activeEndpoint = isDevServer ? LOCAL_DEV_DEFAULT : CLOUD_FUNCTION_DEFAULT;
+      const isStagingPath = window.location.pathname.includes('/staging/');
+      activeEndpoint = isDevServer ? LOCAL_DEV_DEFAULT : (isStagingPath ? CLOUD_FUNCTION_STAGING : CLOUD_FUNCTION_DEFAULT);
 
       const cached = sessionStorage.getItem('cockpit_chat_history');
       if (cached) {
@@ -119,6 +121,7 @@
         {
           role: 'assistant',
           text: cached.text,
+          suggestions: cached.suggestions || [],
           model: cached.model ? `${cached.model} (local)` : 'local-cache',
           timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
         }
@@ -169,9 +172,11 @@
       } else {
         if (data.session_remaining !== undefined) sessionRemaining = data.session_remaining;
         const answerText = data.answer || 'No response text returned.';
+        const answerSuggestions = Array.isArray(data.suggestions) ? data.suggestions : [];
         if (!isMultiTurn && !isConversationalParticle) {
           clientPromptCache.set(normalizedKey, {
             text: answerText,
+            suggestions: answerSuggestions,
             model: data.model_used
           });
         }
@@ -180,6 +185,7 @@
           {
             role: 'assistant',
             text: answerText,
+            suggestions: answerSuggestions,
             model: data.model_used,
             timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
           }
@@ -252,8 +258,7 @@
             <line x1="12" y1="16" x2="12" y2="12"></line>
             <line x1="12" y1="8" x2="12.01" y2="8"></line>
           </svg>
-        </span>
-        <span class="text-[8px] font-bold text-[#0d9488] bg-[#ccfbf1] px-1.5 py-0.2 rounded-full whitespace-nowrap">3 Signals</span>
+        </span >
 
         {#if isAiInfoOpen}
           <!-- Backdrop to close on click outside -->
@@ -313,7 +318,8 @@
     <!-- The 3 Cross-System Signals (Read directly from Evidence SQL store with 0 API cost) -->
     {#if sidebar}
       <div class="bg-slate-50 border border-slate-200 rounded-lg p-3 my-2 text-gray-600 leading-snug" style="font-size: clamp(10.5px, 3cqi, 12px);">
-        <strong class="text-gray-800">AI Insight:</strong> 3 cross-system operational signals active across accounts.
+        <div><strong class="text-gray-800">AI Insight:</strong> 3 cross-system operational signals active across accounts.</div>
+        <div class="text-slate-400 mt-1" style="font-size: clamp(9px, 2.3cqi, 10px);">Chat history stays in your browser tab only (clears on close) · not saved to any server database</div>
       </div>
     {/if}
     <div class={sidebar ? 'flex flex-col gap-2.5 text-gray-600 leading-snug my-1 flex-1' : 'flex flex-col gap-1 text-gray-600 leading-tight my-1'}>
@@ -387,7 +393,7 @@
       <input
         type="text"
         bind:value={inputPrompt}
-        placeholder={sessionRemaining <= 0 ? "Session limit reached (20 queries)." : cooldownSeconds > 0 ? `Wait ${cooldownSeconds}s...` : "Ask AI about these signals or any metric..."}
+        placeholder={sessionRemaining <= 0 ? "Session limit reached (40 queries)." : cooldownSeconds > 0 ? `Wait ${cooldownSeconds}s...` : "Ask AI about these signals or any metric..."}
         disabled={isLoading || cooldownSeconds > 0 || sessionRemaining <= 0}
         maxlength="250"
         class="flex-1 min-w-0 bg-gray-50 border border-gray-200 rounded px-2.5 py-1.5 text-gray-800 placeholder-gray-400 focus:outline-none focus:border-[#0d9488] disabled:opacity-50"
@@ -411,29 +417,29 @@
       <button
         type="button"
         disabled={isLoading || cooldownSeconds > 0 || sessionRemaining <= 0}
-        on:click={() => submitQuery("What are our top revenue drivers across products and business units?")}
+        on:click={() => submitQuery("What do we need to provide to deploy this for our company?")}
         class="bg-[#0d9488] hover:bg-[#0f766e] disabled:opacity-40 text-white px-2 py-1 rounded font-semibold whitespace-nowrap cursor-pointer disabled:cursor-not-allowed transition shrink-0 shadow-xs"
         style={sidebar ? 'font-size: clamp(9.5px, 2.5cqi, 11px);' : 'font-size: 8px;'}
       >
-        Top Revenue
+        Deploy This?
       </button>
       <button
         type="button"
         disabled={isLoading || cooldownSeconds > 0 || sessionRemaining <= 0}
-        on:click={() => submitQuery("Which projects have the highest unbilled WIP value and contract amounts?")}
+        on:click={() => submitQuery("How much does this cost and how long does implementation take?")}
         class="bg-[#0d9488] hover:bg-[#0f766e] disabled:opacity-40 text-white px-2 py-1 rounded font-semibold whitespace-nowrap cursor-pointer disabled:cursor-not-allowed transition shrink-0 shadow-xs"
         style={sidebar ? 'font-size: clamp(9.5px, 2.5cqi, 11px);' : 'font-size: 8px;'}
       >
-        Top WIP
+        Pricing & Timeline
       </button>
       <button
         type="button"
         disabled={isLoading || cooldownSeconds > 0 || sessionRemaining <= 0}
-        on:click={() => submitQuery("How can I contact the author of this dashboard?")}
+        on:click={() => submitQuery("How is our company data kept private and prevented from AI hallucinations?")}
         class="bg-[#0d9488] hover:bg-[#0f766e] disabled:opacity-40 text-white px-2 py-1 rounded font-semibold whitespace-nowrap cursor-pointer disabled:cursor-not-allowed transition shrink-0 shadow-xs"
         style={sidebar ? 'font-size: clamp(9.5px, 2.5cqi, 11px);' : 'font-size: 8px;'}
       >
-        Contact Author
+        Data Security
       </button>
 
       <!-- Highlighted Show Conversation Button: Black with Yellow Text -->
@@ -461,7 +467,7 @@
         <div>
           <div class="font-bold text-white text-xs flex items-center gap-1.5">
             <span class="w-2 h-2 rounded-full bg-[#10b981] animate-pulse"></span>
-            <span>Diagnostic Intelligence Drill-Down</span>
+            <span>Copilot Chat</span>
           </div>
         </div>
         <div class="flex items-center gap-1.5">
@@ -493,7 +499,7 @@
 
       <!-- Session Allowance Status Bar -->
       <div class="bg-[#090e18] px-3 py-1 border-b border-[#1e293b] flex items-center justify-between text-[10px] text-gray-400">
-        <span>Session Allowance: <strong class="text-[#2dd4bf]">{sessionRemaining}</strong> / 20 queries left</span>
+        <span>Session Allowance: <strong class="text-[#2dd4bf]">{sessionRemaining}</strong> / 40 queries left</span>
       </div>
 
       <!-- Messages Stream -->
@@ -504,7 +510,7 @@
           </div>
         {/if}
 
-        {#each messages as msg}
+        {#each messages as msg, i}
           <div class="flex flex-col {msg.role === 'user' ? 'items-end' : 'items-start'}">
             <div
               class="max-w-[88%] rounded-lg p-2.5 leading-relaxed text-[11px] {msg.role === 'user'
@@ -519,6 +525,20 @@
                 <span class="text-gray-400 font-mono">[{msg.model}]</span>
               {/if}
             </div>
+            {#if i === messages.length - 1 && msg.role === 'assistant' && msg.suggestions && msg.suggestions.length > 0 && !isLoading}
+              <div class="flex flex-wrap gap-1.5 mt-1.5 max-w-[92%]">
+                {#each msg.suggestions as suggestion}
+                  <button
+                    type="button"
+                    disabled={isLoading || cooldownSeconds > 0 || sessionRemaining <= 0}
+                    on:click={() => submitQuery(suggestion)}
+                    class="text-left bg-[#0f172a] hover:bg-[#1e293b] text-[#2dd4bf] hover:text-white border border-[#2dd4bf]/40 hover:border-[#2dd4bf] px-2 py-1 rounded-full text-[9.5px] font-medium transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                  >
+                    {suggestion} →
+                  </button>
+                {/each}
+              </div>
+            {/if}
           </div>
         {/each}
 
@@ -542,7 +562,7 @@
           <input
             type="text"
             bind:value={inputPrompt}
-            placeholder={sessionRemaining <= 0 ? "Session limit reached (20 queries)." : cooldownSeconds > 0 ? `Cooldown: ${cooldownSeconds}s...` : "Ask follow-up query..."}
+            placeholder={sessionRemaining <= 0 ? "Session limit reached (40 queries)." : cooldownSeconds > 0 ? `Cooldown: ${cooldownSeconds}s...` : "Ask follow-up query..."}
             disabled={isLoading || cooldownSeconds > 0 || sessionRemaining <= 0}
             maxlength="250"
             class="flex-1 bg-[#090d16] border border-[#1e293b] rounded px-2.5 py-1.5 text-[11px] text-white placeholder-gray-500 focus:outline-none focus:border-[#0d9488] disabled:opacity-50"
@@ -562,26 +582,26 @@
           <button
             type="button"
             disabled={isLoading || cooldownSeconds > 0 || sessionRemaining <= 0}
-            on:click={() => submitQuery("What are our top revenue drivers across products and business units?")}
+            on:click={() => submitQuery("What do we need to provide to deploy this for our company?")}
             class="bg-[#0d9488] hover:bg-[#0f766e] disabled:opacity-40 text-white px-2 py-0.5 rounded text-[9px] font-semibold transition whitespace-nowrap cursor-pointer disabled:cursor-not-allowed shrink-0 shadow-xs"
           >
-            Top Revenue
+            Deploy This?
           </button>
           <button
             type="button"
             disabled={isLoading || cooldownSeconds > 0 || sessionRemaining <= 0}
-            on:click={() => submitQuery("Which projects have the highest unbilled WIP value and contract amounts?")}
+            on:click={() => submitQuery("How much does this cost and how long does implementation take?")}
             class="bg-[#0d9488] hover:bg-[#0f766e] disabled:opacity-40 text-white px-2 py-0.5 rounded text-[9px] font-semibold transition whitespace-nowrap cursor-pointer disabled:cursor-not-allowed shrink-0 shadow-xs"
           >
-            Top WIP
+            Pricing & Timeline
           </button>
           <button
             type="button"
             disabled={isLoading || cooldownSeconds > 0 || sessionRemaining <= 0}
-            on:click={() => submitQuery("How can I contact the author of this dashboard?")}
+            on:click={() => submitQuery("How is our company data kept private and prevented from AI hallucinations?")}
             class="bg-[#0d9488] hover:bg-[#0f766e] disabled:opacity-40 text-white px-2 py-0.5 rounded text-[9px] font-semibold transition whitespace-nowrap cursor-pointer disabled:cursor-not-allowed shrink-0 shadow-xs"
           >
-            Contact Author
+            Data Security
           </button>
         </div>
       </div>

@@ -24,12 +24,15 @@ def _is_valid(value):
     return bool(value) and value != '<configure_me>'
 
 
-def _check_all() -> dict:
+def _check_all(sources: list = None) -> dict:
     """
-    Returns {source: True/False} for each source's auth status.
-    Performs live API checks for sources that use rotating tokens.
+    Returns {source: True/False} for the requested sources (or all four if None).
+    Performs live API checks only for the requested sources so OAuth tokens for
+    unrequested sources are never rotated unintentionally.
     """
     import requests
+
+    target_sources = set(sources) if sources else {'hubspot', 'xero', 'procore', 'shopify'}
 
     secrets = _load_secrets()
     config = _load_config()
@@ -37,134 +40,138 @@ def _check_all() -> dict:
     results = {}
 
     # HubSpot: check if api_key is valid
-    hs = secrets.get('sources', {}).get('hubspot', {})
-    results['hubspot'] = _is_valid(hs.get('api_key'))
+    if 'hubspot' in target_sources:
+        hs = secrets.get('sources', {}).get('hubspot', {})
+        results['hubspot'] = _is_valid(hs.get('api_key'))
 
     # Xero: attempt a live refresh to confirm refresh_token works and check active connections
-    xero = secrets.get('sources', {}).get('xero', {})
-    refresh_token = xero.get('refresh_token', '')
-    if not _is_valid(refresh_token):
-        results['xero'] = False
-    else:
-        try:
-            r = requests.post(
-                "https://identity.xero.com/connect/token",
-                auth=(xero.get('client_id'), xero.get('client_secret')),
-                data={"grant_type": "refresh_token", "refresh_token": refresh_token},
-                timeout=10
-            )
-            if r.status_code == 200:
-                data = r.json()
-                with open('.dlt/secrets.toml', 'r') as f:
-                    s = tomlkit.load(f)
-                s['sources']['xero']['access_token'] = data['access_token']
-                s['sources']['xero']['refresh_token'] = data['refresh_token']
-                with open('.dlt/secrets.toml', 'w') as f:
-                    tomlkit.dump(s, f)
-
-                # Verify that there is at least one active connection (tenant)
-                conn_res = requests.get(
-                    "https://api.xero.com/connections",
-                    headers={
-                        "Authorization": f"Bearer {data['access_token']}",
-                        "Accept": "application/json"
-                    },
-                    timeout=10
-                )
-                if conn_res.status_code == 200:
-                    tenants = conn_res.json()
-                    if tenants:
-                        results['xero'] = True
-                    else:
-                        print("  [preflight] Xero refresh token is valid, but found 0 active tenant connections.")
-                        results['xero'] = False
-                else:
-                    print(f"  [preflight] Xero connections check failed: {conn_res.status_code} - {conn_res.text}")
-                    results['xero'] = False
-            else:
-                print(f"  [preflight] Xero token refresh failed: {r.status_code} - {r.text}")
-                results['xero'] = False
-        except Exception as e:
-            print(f"  [preflight] Xero token refresh exception: {e}")
+    if 'xero' in target_sources:
+        xero = secrets.get('sources', {}).get('xero', {})
+        refresh_token = xero.get('refresh_token', '')
+        if not _is_valid(refresh_token):
             results['xero'] = False
-
-    # Procore: attempt a live refresh to confirm refresh_token works
-    env = config.get('sources', {}).get('procore', {}).get('environment', 'sandbox')
-    procore_env = secrets.get('sources', {}).get('procore', {}).get(env, {})
-    p_refresh = procore_env.get('refresh_token', '')
-    if not _is_valid(p_refresh):
-        results['procore'] = False
-    else:
-        oauth_url = (
-            "https://sandbox.procore.com/oauth/token" if env == "sandbox"
-            else "https://login.procore.com/oauth/token"
-        )
-        try:
-            r = requests.post(
-                oauth_url,
-                data={
-                    "grant_type": "refresh_token",
-                    "refresh_token": p_refresh,
-                    "client_id": procore_env.get('client_id'),
-                    "client_secret": procore_env.get('client_secret'),
-                },
-                timeout=10
-            )
-            results['procore'] = r.status_code == 200
-            if r.status_code == 200:
-                data = r.json()
-                with open('.dlt/secrets.toml', 'r') as f:
-                    s = tomlkit.load(f)
-                s['sources']['procore'][env]['access_token'] = data['access_token']
-                s['sources']['procore'][env]['refresh_token'] = data['refresh_token']
-                with open('.dlt/secrets.toml', 'w') as f:
-                    tomlkit.dump(s, f)
-            else:
-                print(f"  [preflight] Procore token refresh failed: {r.status_code} - {r.text}")
-        except Exception as e:
-            print(f"  [preflight] Procore token refresh exception: {e}")
-            results['procore'] = False
-
-    # Shopify: check at least one store has a valid token
-    shopify = secrets.get('sources', {}).get('shopify', {})
-    stores = shopify.get('stores', {})
-
-    if stores:
-        # Multi-store mode: test each configured store against shop.json
-        any_valid = False
-        for store_key, store_cfg in stores.items():
-            access_token = store_cfg.get('access_token', '')
-            shop_url = store_cfg.get('shop_url', '').rstrip('/')
-            if not _is_valid(access_token) or not _is_valid(shop_url):
-                continue
+        else:
             try:
-                r = requests.get(
-                    f"{shop_url}/admin/api/2024-01/shop.json",
-                    headers={"X-Shopify-Access-Token": access_token},
+                r = requests.post(
+                    "https://identity.xero.com/connect/token",
+                    auth=(xero.get('client_id'), xero.get('client_secret')),
+                    data={"grant_type": "refresh_token", "refresh_token": refresh_token},
                     timeout=10
                 )
                 if r.status_code == 200:
-                    any_valid = True
-                    break
-            except Exception:
-                continue
-        results['shopify'] = any_valid
-    else:
-        # Single-store fallback: check root-level fields
-        access_token = shopify.get('access_token', '')
-        shop_url = shopify.get('shop_url', '').rstrip('/')
-        if not _is_valid(access_token) or not _is_valid(shop_url):
-            results['shopify'] = False
+                    data = r.json()
+                    with open('.dlt/secrets.toml', 'r') as f:
+                        s = tomlkit.load(f)
+                    s['sources']['xero']['access_token'] = data['access_token']
+                    s['sources']['xero']['refresh_token'] = data['refresh_token']
+                    with open('.dlt/secrets.toml', 'w') as f:
+                        tomlkit.dump(s, f)
+
+                    # Verify that there is at least one active connection (tenant)
+                    conn_res = requests.get(
+                        "https://api.xero.com/connections",
+                        headers={
+                            "Authorization": f"Bearer {data['access_token']}",
+                            "Accept": "application/json"
+                        },
+                        timeout=10
+                    )
+                    if conn_res.status_code == 200:
+                        tenants = conn_res.json()
+                        if tenants:
+                            results['xero'] = True
+                        else:
+                            print("  [preflight] Xero refresh token is valid, but found 0 active tenant connections.")
+                            results['xero'] = False
+                    else:
+                        print(f"  [preflight] Xero connections check failed: {conn_res.status_code} - {conn_res.text}")
+                        results['xero'] = False
+                else:
+                    print(f"  [preflight] Xero token refresh failed: {r.status_code} - {r.text}")
+                    results['xero'] = False
+            except Exception as e:
+                print(f"  [preflight] Xero token refresh exception: {e}")
+                results['xero'] = False
+
+    # Procore: attempt a live refresh to confirm refresh_token works
+    if 'procore' in target_sources:
+        env = config.get('sources', {}).get('procore', {}).get('environment', 'sandbox')
+        procore_env = secrets.get('sources', {}).get('procore', {}).get(env, {})
+        p_refresh = procore_env.get('refresh_token', '')
+        if not _is_valid(p_refresh):
+            results['procore'] = False
         else:
+            oauth_url = (
+                "https://sandbox.procore.com/oauth/token" if env == "sandbox"
+                else "https://login.procore.com/oauth/token"
+            )
             try:
-                r = requests.get(
-                    f"{shop_url}/admin/api/2024-01/shop.json",
-                    headers={"X-Shopify-Access-Token": access_token},
+                r = requests.post(
+                    oauth_url,
+                    data={
+                        "grant_type": "refresh_token",
+                        "refresh_token": p_refresh,
+                        "client_id": procore_env.get('client_id'),
+                        "client_secret": procore_env.get('client_secret'),
+                    },
                     timeout=10
                 )
-                results['shopify'] = r.status_code == 200
-            except Exception:
+                results['procore'] = r.status_code == 200
+                if r.status_code == 200:
+                    data = r.json()
+                    with open('.dlt/secrets.toml', 'r') as f:
+                        s = tomlkit.load(f)
+                    s['sources']['procore'][env]['access_token'] = data['access_token']
+                    s['sources']['procore'][env]['refresh_token'] = data['refresh_token']
+                    with open('.dlt/secrets.toml', 'w') as f:
+                        tomlkit.dump(s, f)
+                else:
+                    print(f"  [preflight] Procore token refresh failed: {r.status_code} - {r.text}")
+            except Exception as e:
+                print(f"  [preflight] Procore token refresh exception: {e}")
+                results['procore'] = False
+
+    # Shopify: check at least one store has a valid token
+    if 'shopify' in target_sources:
+        shopify = secrets.get('sources', {}).get('shopify', {})
+        stores = shopify.get('stores', {})
+
+        if stores:
+            # Multi-store mode: test each configured store against shop.json
+            any_valid = False
+            for store_key, store_cfg in stores.items():
+                access_token = store_cfg.get('access_token', '')
+                shop_url = store_cfg.get('shop_url', '').rstrip('/')
+                if not _is_valid(access_token) or not _is_valid(shop_url):
+                    continue
+                try:
+                    r = requests.get(
+                        f"{shop_url}/admin/api/2024-01/shop.json",
+                        headers={"X-Shopify-Access-Token": access_token},
+                        timeout=10
+                    )
+                    if r.status_code == 200:
+                        any_valid = True
+                        break
+                except Exception:
+                    continue
+            results['shopify'] = any_valid
+        else:
+            # Single-store fallback: check root-level fields
+            access_token = shopify.get('access_token', '')
+            shop_url = shopify.get('shop_url', '').rstrip('/')
+            if not _is_valid(access_token) or not _is_valid(shop_url):
                 results['shopify'] = False
+            else:
+                try:
+                    r = requests.get(
+                        f"{shop_url}/admin/api/2024-01/shop.json",
+                        headers={"X-Shopify-Access-Token": access_token},
+                        timeout=10
+                    )
+                    results['shopify'] = r.status_code == 200
+                except Exception:
+                    results['shopify'] = False
 
     return results
 
@@ -203,7 +210,7 @@ def run_preflight(sources: list = None) -> dict:
     Returns:
         dict of {source: True/False} — True means ready to run.
     """
-    all_status = _check_all()
+    all_status = _check_all(sources=sources)
 
     # Filter to only the requested sources
     if sources:
@@ -223,6 +230,8 @@ def run_preflight(sources: list = None) -> dict:
     for source in unauthorized:
         print(f"  [FAILED] {source.upper():10s} - {_HELP[source]}")
     print("=" * 55)
+
+    any_auth_attempted = False
 
     for source in unauthorized:
         script = _AUTH_SCRIPTS.get(source)
@@ -264,6 +273,7 @@ def run_preflight(sources: list = None) -> dict:
                         if answer == 'y':
                             print(f"  Starting Shopify auth for '{store_key}'...")
                             subprocess.run([sys.executable, script, "--store", store_key])
+                            any_auth_attempted = True
                         else:
                             print(f"  Skipping Shopify store '{store_key}'.")
             else:
@@ -275,6 +285,7 @@ def run_preflight(sources: list = None) -> dict:
                 if answer == 'y':
                     print("  Starting Shopify auth...")
                     subprocess.run([sys.executable, script])
+                    any_auth_attempted = True
                 else:
                     print("  Skipping Shopify.")
         else:
@@ -289,11 +300,14 @@ def run_preflight(sources: list = None) -> dict:
             if answer == 'y':
                 print(f"  Starting {source.capitalize()} auth...")
                 subprocess.run([sys.executable, script])
+                any_auth_attempted = True
             else:
                 print(f"  Skipping {source.capitalize()} - it will be excluded from this run.")
 
-    # Re-check after any auth attempts
-    status = {k: v for k, v in _check_all().items() if k in status}
+    # Only re-check if interactive auth was actually attempted (avoids double-rotating tokens in cron/CI)
+    if any_auth_attempted:
+        checked = _check_all(sources=list(status.keys()))
+        status = {k: v for k, v in checked.items() if k in status}
     print()
     return status
 

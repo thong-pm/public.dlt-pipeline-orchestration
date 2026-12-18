@@ -266,9 +266,20 @@ if [ "$ENV_TARGET" = "prod" ]; then
     "$PYTHON_BIN" "${ROOT_DIR}/scripts/warm_copilot_cache.py"
     echo "✓ Copilot preset cache synchronized."
 
+    if [ -d "${ROOT_DIR}/deploy/gcp/chat_proxy/knowledge" ]; then
+        echo ""
+        echo "Syncing private local sales knowledge base to GCS..."
+        "$PYTHON_BIN" "${ROOT_DIR}/scripts/upload_copilot_knowledge.py" --no-reload-prod || echo "Notice: skipped private knowledge GCS upload."
+    fi
+
     echo ""
     echo "Deploying Cloud Function '${FUNCTION_NAME}' to ${REGION} (BIGQUERY_DATASET=${DATASET_ID})..."
     CHAT_PROXY_DIR="${ROOT_DIR}/deploy/gcp/chat_proxy"
+    CF_ENV_VARS="GEMINI_API_KEY=${GEMINI_API_KEY},GCP_PROJECT_ID=${PROJECT_ID},BIGQUERY_DATASET=${DATASET_ID}"
+    BUCKET_VAL="${GCS_TOKEN_BUCKET:-$("$PYTHON_BIN" -c "import sys; sys.path.insert(0, '${ROOT_DIR}'); from utils.secret_manager import get_bucket_name; print(get_bucket_name() or '')" 2>/dev/null || true)}"
+    if [ -n "${BUCKET_VAL}" ]; then
+        CF_ENV_VARS="${CF_ENV_VARS},GCS_TOKEN_BUCKET=${BUCKET_VAL}"
+    fi
 
     gcloud functions deploy "${FUNCTION_NAME}" \
         --gen2 \
@@ -280,7 +291,7 @@ if [ "$ENV_TARGET" = "prod" ]; then
         --trigger-http \
         --allow-unauthenticated \
         --service-account="${SERVICE_ACCOUNT}" \
-        --set-env-vars="GEMINI_API_KEY=${GEMINI_API_KEY},GCP_PROJECT_ID=${PROJECT_ID},BIGQUERY_DATASET=${DATASET_ID}" \
+        --update-env-vars="${CF_ENV_VARS}" \
         --memory=512Mi \
         --timeout=60s \
         --max-instances=5
