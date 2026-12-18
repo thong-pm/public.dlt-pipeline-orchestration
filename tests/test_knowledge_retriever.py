@@ -240,6 +240,22 @@ class TestChatProxyDualToolWiring(unittest.TestCase):
             self.assertTrue(body["has_gemini_key"])
 
     def test_buyer_faq_button_uses_quick_answer_preset_cache(self):
+        fixture_docs = {
+            "01_offer_and_promise.md": "# Offer\n\n## Technical Details\n- **Stack:** Python, SQL.\n",
+            "02_client_requirements.md": "# Onboarding\n\n## Quick Answer\n- **Access:** Read-only API keys.\n",
+            "03_integrations_and_freshness.md": (
+                "# Integrations\n\n## Quick Answer\n- **APIs:** HubSpot and Xero.\n\n"
+                "## Messy Data\n- **Mapping:** Explicit lookup tables.\n"
+            ),
+            "04_security_and_ai_guardrails.md": (
+                "# Security\n\n## Quick Answer\n- **Isolation:** Own cloud project.\n\n"
+                "## Access Control\n- **SSO:** Company SSO in front.\n"
+            ),
+            "05_pricing_and_timeline.md": (
+                "# Pricing\n\n## Quick Answer\n- **Prototype:** Paid pilot first.\n\n"
+                "## Optional Retainer\n- **Support:** Optional monthly updates.\n"
+            ),
+        }
         prompts = [
             "What do we need to provide to deploy this for our company?",
             "How much does this cost and how long does implementation take?",
@@ -250,20 +266,28 @@ class TestChatProxyDualToolWiring(unittest.TestCase):
             "What if our data or spreadsheets are messy?",
             "Show technical details",
         ]
-        for idx, q in enumerate(prompts):
-            with self.subTest(prompt=q):
-                status, body = main.process_chat_query(
-                    prompt=q,
-                    context={"page": "overview"},
-                    client_ip=f"127.0.0.{80 + idx}",
-                    history=[],
-                )
-                self.assertEqual(status, 200)
-                self.assertEqual(body["model_used"], "preset-cache")
-                self.assertIn("- **", body["answer"])
-                self.assertEqual(body["session_remaining"], 40)
-                self.assertEqual(len(body["suggestions"]), 2)
-                self.assertNotIn(" we ", f" {body['answer'].lower()} ")
+        with tempfile.TemporaryDirectory() as tmpdir:
+            for fname, text in fixture_docs.items():
+                (Path(tmpdir) / fname).write_text(text, encoding="utf-8")
+            with patch.object(knowledge_retriever, "download_gcs_copilot_artifact", return_value=None), \
+                 patch.object(main, "get_gemini_client", side_effect=AssertionError("Gemini must not be called for cached FAQ")):
+                knowledge_retriever.load_knowledge_base(knowledge_dir=tmpdir, force_reload=True)
+                for idx, q in enumerate(prompts):
+                    with self.subTest(prompt=q):
+                        status, body = main.process_chat_query(
+                            prompt=q,
+                            context={"page": "overview"},
+                            client_ip=f"127.0.0.{80 + idx}",
+                            history=[],
+                        )
+                        self.assertEqual(status, 200)
+                        self.assertEqual(body["model_used"], "preset-cache")
+                        self.assertIn("- **", body["answer"])
+                        self.assertEqual(body["session_remaining"], 40)
+                        self.assertEqual(len(body["suggestions"]), 2)
+                        self.assertNotIn(" we ", f" {body['answer'].lower()} ")
+        knowledge_retriever._DOCS_CACHE = None
+        knowledge_retriever._SECTIONS_CACHE = None
 
 
 if __name__ == "__main__":
