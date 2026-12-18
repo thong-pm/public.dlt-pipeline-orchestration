@@ -130,33 +130,34 @@ def _load_bundle_json(bundle_path: str) -> Dict[str, str]:
 
 
 def load_knowledge_base(
-    knowledge_dir: str = KNOWLEDGE_DIR,
+    knowledge_dir: Optional[str] = None,
     force_reload: bool = False,
 ) -> Tuple[Dict[str, str], List[KnowledgeSection]]:
     """Load and index knowledge files (GCS bundle first in prod, local Markdown directory fallback)."""
     global _DOCS_CACHE, _SECTIONS_CACHE
+    effective_dir = knowledge_dir or KNOWLEDGE_DIR
     if (
         not force_reload
         and _DOCS_CACHE is not None
         and _SECTIONS_CACHE is not None
-        and knowledge_dir == KNOWLEDGE_DIR
+        and effective_dir == KNOWLEDGE_DIR
     ):
         return _DOCS_CACHE, _SECTIONS_CACHE
 
     raw_files: Dict[str, str] = {}
 
     # 1. Primary in cloud prod: private GCS bundle (copilot/copilot_knowledge.json)
-    if knowledge_dir == KNOWLEDGE_DIR and callable(download_gcs_copilot_artifact):
+    if effective_dir == KNOWLEDGE_DIR and callable(download_gcs_copilot_artifact):
         gcs_bundle = download_gcs_copilot_artifact("copilot/copilot_knowledge.json")
         if gcs_bundle:
             raw_files = _load_bundle_json(gcs_bundle)
 
     # 2. Local gitignored Markdown directory (local development & authoring)
-    if not raw_files and os.path.isdir(knowledge_dir):
-        for fname in sorted(os.listdir(knowledge_dir)):
+    if not raw_files and os.path.isdir(effective_dir):
+        for fname in sorted(os.listdir(effective_dir)):
             if not fname.endswith(".md"):
                 continue
-            fpath = os.path.join(knowledge_dir, fname)
+            fpath = os.path.join(effective_dir, fname)
             if not os.path.isfile(fpath):
                 continue
             with open(fpath, "r", encoding="utf-8") as f:
@@ -165,12 +166,12 @@ def load_knowledge_base(
                 raw_files[fname] = raw
 
     # 3. Local JSON bundle fallback if present
-    if not raw_files and knowledge_dir == KNOWLEDGE_DIR:
+    if not raw_files and effective_dir == KNOWLEDGE_DIR:
         raw_files = _load_bundle_json(LOCAL_BUNDLE_FILE)
 
     docs, sections = _index_markdown_map(raw_files)
 
-    if knowledge_dir == KNOWLEDGE_DIR:
+    if effective_dir == KNOWLEDGE_DIR:
         _DOCS_CACHE = docs
         _SECTIONS_CACHE = sections
 

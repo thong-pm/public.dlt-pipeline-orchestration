@@ -269,25 +269,29 @@ class TestChatProxyDualToolWiring(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmpdir:
             for fname, text in fixture_docs.items():
                 (Path(tmpdir) / fname).write_text(text, encoding="utf-8")
-            with patch.object(knowledge_retriever, "download_gcs_copilot_artifact", return_value=None), \
-                 patch.object(main, "get_gemini_client", side_effect=AssertionError("Gemini must not be called for cached FAQ")):
-                knowledge_retriever.load_knowledge_base(knowledge_dir=tmpdir, force_reload=True)
-                for idx, q in enumerate(prompts):
-                    with self.subTest(prompt=q):
-                        status, body = main.process_chat_query(
-                            prompt=q,
-                            context={"page": "overview"},
-                            client_ip=f"127.0.0.{80 + idx}",
-                            history=[],
-                        )
-                        self.assertEqual(status, 200)
-                        self.assertEqual(body["model_used"], "preset-cache")
-                        self.assertIn("- **", body["answer"])
-                        self.assertEqual(body["session_remaining"], 40)
-                        self.assertEqual(len(body["suggestions"]), 2)
-                        self.assertNotIn(" we ", f" {body['answer'].lower()} ")
-        knowledge_retriever._DOCS_CACHE = None
-        knowledge_retriever._SECTIONS_CACHE = None
+            try:
+                with patch.object(knowledge_retriever, "KNOWLEDGE_DIR", tmpdir), \
+                     patch.object(knowledge_retriever, "LOCAL_BUNDLE_FILE", ""), \
+                     patch.object(knowledge_retriever, "download_gcs_copilot_artifact", return_value=None), \
+                     patch.object(main, "get_gemini_client", side_effect=AssertionError("Gemini must not be called for cached FAQ")):
+                    knowledge_retriever.load_knowledge_base(knowledge_dir=tmpdir, force_reload=True)
+                    for idx, q in enumerate(prompts):
+                        with self.subTest(prompt=q):
+                            status, body = main.process_chat_query(
+                                prompt=q,
+                                context={"page": "overview"},
+                                client_ip=f"127.0.0.{80 + idx}",
+                                history=[],
+                            )
+                            self.assertEqual(status, 200)
+                            self.assertEqual(body["model_used"], "preset-cache")
+                            self.assertIn("- **", body["answer"])
+                            self.assertEqual(body["session_remaining"], 40)
+                            self.assertEqual(len(body["suggestions"]), 2)
+                            self.assertNotIn(" we ", f" {body['answer'].lower()} ")
+            finally:
+                knowledge_retriever._DOCS_CACHE = None
+                knowledge_retriever._SECTIONS_CACHE = None
 
 
 if __name__ == "__main__":
