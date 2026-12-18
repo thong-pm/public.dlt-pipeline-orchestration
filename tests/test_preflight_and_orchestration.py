@@ -1,4 +1,7 @@
 import os
+import shutil
+import stat
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -155,6 +158,100 @@ class TestDagsterOAuthPersistence(unittest.TestCase):
             mock_ul.assert_not_called()
             status_val = results[0].metadata["status"]
             self.assertEqual(getattr(status_val, "value", status_val), "skipped_auth_expired")
+
+
+class TestCloudEntrypointProjectIdAndExitCode(unittest.TestCase):
+    def _run_cloud_with_stubs(self, env_overrides, python_exit_code=0):
+        repo_root = Path(__file__).resolve().parent.parent
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp_path = Path(tmpdir)
+            shutil.copy2(repo_root / "pipeline.sh", tmp_path / "pipeline.sh")
+            (tmp_path / "dbt_transform").mkdir()
+            bin_dir = tmp_path / "bin"
+            bin_dir.mkdir()
+
+            seen_file = tmp_path / "seen.txt"
+            python_stub = bin_dir / "python"
+            python_stub.write_text(
+                "#!/usr/bin/env python3\n"
+                "import os, sys\n"
+                "args = sys.argv[1:]\n"
+                "seen = os.environ.get('STUB_SEEN_FILE')\n"
+                "if seen:\n"
+                "    with open(seen, 'a', encoding='utf-8') as f:\n"
+                "        f.write(f\"{args}|{os.environ.get('GCP_PROJECT_ID', '')}\\n\")\n"
+                "if args and args[0] == '-c' and 'resolve_job_def' in args[1]:\n"
+                f"    sys.exit({python_exit_code})\n"
+                "sys.exit(0)\n",
+                encoding="utf-8",
+            )
+            python_stub.chmod(python_stub.stat().st_mode | stat.S_IXUSR)
+
+            dbt_stub = bin_dir / "dbt"
+            dbt_stub.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            dbt_stub.chmod(dbt_stub.stat().st_mode | stat.S_IXUSR)
+
+            env = {
+                "PATH": f"{bin_dir}:{os.environ.get('PATH', '')}",
+                "HOME": tmpdir,
+                "STUB_SEEN_FILE": str(seen_file),
+            }
+            env.update(env_overrides)
+            proc = subprocess.run(
+                ["bash", str(tmp_path / "pipeline.sh"), "cloud"],
+                cwd=tmp_path,
+                env=env,
+                capture_output=True,
+                text=True,
+            )
+            seen = seen_file.read_text(encoding="utf-8") if seen_file.exists() else ""
+            return proc, seen
+
+    def test_cloud_preserves_gcp_project_id_without_secrets_toml(self):
+        proc, seen = self._run_cloud_with_stubs(
+            {"PIPELINE__DESTINATION": "bigquery", "GCP_PROJECT_ID": "demo-project-123"},
+            python_exit_code=0,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("Target GCP project: demo-project-123", proc.stdout)
+        self.assertIn("|demo-project-123", seen)
+
+    def test_cloud_fails_fast_when_gcp_project_id_missing_for_bigquery(self):
+        proc, seen = self._run_cloud_with_stubs(
+            {"PIPELINE__DESTINATION": "bigquery", "GCP_PROJECT_ID": ""},
+            python_exit_code=0,
+        )
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("GCP_PROJECT_ID is required", proc.stderr)
+        self.assertNotIn("resolve_job_def", seen)
+
+    def test_cloud_preserves_nonzero_exit_code_when_dagster_fails_through_tee(self):
+        proc, seen = self._run_cloud_with_stubs(
+            {"PIPELINE__DESTINATION": "bigquery", "GCP_PROJECT_ID": "demo-project-123"},
+            python_exit_code=2,
+        )
+        self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+        self.assertIn("--dlt-code", seen)
+        self.assertIn("'2'", seen)
+
+    def test_resolve_gcp_project_id_ignores_blank_env_and_uses_secrets_fallback(self):
+        import orchestration.definitions as defs_mod
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            dlt_dir = Path(tmpdir) / ".dlt"
+            dlt_dir.mkdir()
+            (dlt_dir / "secrets.toml").write_text(
+                '[gcp]\nproject_id = "demo-project-456"\n', encoding="utf-8"
+            )
+            with patch.object(defs_mod, "PROJECT_ROOT", Path(tmpdir)), patch.dict(
+                "os.environ", {"GCP_PROJECT_ID": ""}, clear=False
+            ):
+                self.assertEqual(defs_mod._resolve_gcp_project_id(), "demo-project-456")
+
+            with patch.object(defs_mod, "PROJECT_ROOT", Path(tmpdir)), patch.dict(
+                "os.environ", {"GCP_PROJECT_ID": "demo-project-123"}, clear=False
+            ):
+                self.assertEqual(defs_mod._resolve_gcp_project_id(), "demo-project-123")
 
 
 if __name__ == "__main__":
