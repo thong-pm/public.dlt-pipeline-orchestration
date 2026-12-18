@@ -50,3 +50,7 @@ AGENTS.md
 
 # Dagster
 .dagster_home/
+
+# Private AI Copilot sales knowledge (stored in private GCS bucket in prod)
+deploy/gcp/chat_proxy/knowledge/
+deploy/gcp/chat_proxy/copilot_knowledge.json

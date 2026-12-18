@@ -101,12 +101,33 @@ class TestCopilotGcsAllowList(unittest.TestCase):
             self.assertIsNone(duckdb_executor.download_gcs_copilot_artifact(".dlt/secrets.toml"))
             self.assertIsNone(duckdb_executor.download_gcs_copilot_artifact("../secrets.toml"))
             self.assertIsNone(duckdb_executor.download_gcs_copilot_artifact("copilot/other.db"))
+            self.assertIn("copilot/copilot_knowledge.json", duckdb_executor.ALLOWED_GCS_ARTIFACTS)
 
     def test_returns_none_without_bucket_env(self):
         with patch.dict("os.environ", {}, clear=True):
             self.assertIsNone(
                 duckdb_executor.download_gcs_copilot_artifact("copilot/copilot_warehouse.duckdb")
             )
+
+    def test_resolves_allowed_staging_and_prod_prefixes(self):
+        with patch.dict("os.environ", {"GCS_COPILOT_PREFIX": "copilot-staging"}):
+            self.assertEqual(
+                duckdb_executor.resolve_gcs_blob_name("copilot/copilot_knowledge.json"),
+                "copilot-staging/copilot_knowledge.json",
+            )
+        with patch.dict("os.environ", {"GCS_COPILOT_PREFIX": "copilot"}):
+            self.assertEqual(
+                duckdb_executor.resolve_gcs_blob_name("copilot/copilot_warehouse.duckdb"),
+                "copilot/copilot_warehouse.duckdb",
+            )
+
+    def test_rejects_invalid_gcs_copilot_prefix(self):
+        for bad_prefix in ["../etc", "copilot/../../bad", "evil-prefix"]:
+            with self.subTest(prefix=bad_prefix):
+                with patch.dict("os.environ", {"GCS_COPILOT_PREFIX": bad_prefix, "GCS_TOKEN_BUCKET": "dummy"}):
+                    self.assertIsNone(
+                        duckdb_executor.download_gcs_copilot_artifact("copilot/copilot_knowledge.json")
+                    )
 
 
 if __name__ == "__main__":

@@ -76,7 +76,7 @@ class RateLimiter:
         max_requests_per_minute: int = 10,
         max_requests_per_day: int = 1000,
         max_per_ip_per_minute: int = 5,
-        max_per_ip_per_day: int = 20
+        max_per_ip_per_day: int = 35
     ) -> None:
         self.max_rpm = max_requests_per_minute
         self.max_rpd = max_requests_per_day
@@ -98,7 +98,7 @@ class RateLimiter:
             self.ip_daily_count.clear()
             self.ip_requests.clear()
 
-    def check(self, client_ip: str) -> Tuple[bool, str, int]:
+    def check(self, client_ip: str, consume_daily: bool = True) -> Tuple[bool, str, int]:
         """
         Evaluate if a request from client_ip is permitted.
         Returns: (is_allowed, error_message, user_session_remaining)
@@ -162,6 +162,9 @@ class RateLimiter:
         # Record request locally and in distributed store
         self.global_requests.append(now)
         ip_queue.append(now)
+        if not consume_daily:
+            return (True, "", session_remaining)
+
         self.daily_count += 1
         self.ip_daily_count[client_ip] = current_ip_count + 1
 

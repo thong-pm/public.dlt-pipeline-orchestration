@@ -87,6 +87,7 @@ Commands:
                         all       : Deploy both job and dashboard
 
   copilot               Synchronize BigQuery marts to in-memory DuckDB & warm cache
+  knowledge             Pack local private sales docs, upload to GCS & hot-reload AI proxy
   dagster [local|dev|prod]
                         Launch Dagster Asset UI on http://127.0.0.1:3001
   auth                  Re-authorize SaaS OAuth tokens & sync to GCS
@@ -553,6 +554,18 @@ print('✓ Local DuckDB query against dbt_dev replica succeeded:', res)
     echo ""
     echo "======================================================================"
     echo " ✅ COPILOT DATA & CACHE SYNCHRONIZED"
+    echo "======================================================================"
+    ;;
+
+  knowledge)
+    echo "======================================================================"
+    echo " 📚 UPLOADING PRIVATE COPILOT KNOWLEDGE TO GCS & HOT-RELOADING"
+    echo "======================================================================"
+    export GCS_TOKEN_BUCKET="$BUCKET"
+    $PYTHON_CMD scripts/upload_copilot_knowledge.py "${@:2}"
+    echo ""
+    echo "======================================================================"
+    echo " ✅ PRIVATE KNOWLEDGE SYNCHRONIZED"
     echo "======================================================================"
     ;;
 

@@ -31,10 +31,10 @@ class ChatProxyRequestHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         if self.path == "/cache/warm":
-            from main import load_preset_cache_from_disk
-            load_preset_cache_from_disk()
+            from main import reload_copilot_caches
+            counts = reload_copilot_caches()
             self._send_cors_headers(200)
-            self.wfile.write(b'{"status": "ok", "message": "Copilot preset cache reloaded from disk"}')
+            self.wfile.write(json.dumps({"status": "ok", "message": "Copilot caches reloaded", **counts}).encode("utf-8"))
             return
 
         valid_endpoints = ["/", "/chat", "/query", "/chat/stream", "/stream"]

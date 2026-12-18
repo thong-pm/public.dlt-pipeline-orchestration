@@ -18,3 +18,5 @@ dbt_transform/dbt_packages/
 evidence_dashboard/
 docs/
 *.png
+deploy/gcp/chat_proxy/knowledge/
+deploy/gcp/chat_proxy/copilot_knowledge.json

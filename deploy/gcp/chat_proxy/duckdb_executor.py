@@ -14,13 +14,25 @@ QUERY_TIMEOUT_SECONDS = 5.0
 ALLOWED_GCS_ARTIFACTS = {
     "copilot/copilot_warehouse.duckdb": "copilot_warehouse.duckdb",
     "copilot/copilot_preset_cache.json": "copilot_preset_cache.json",
+    "copilot/copilot_knowledge.json": "copilot_knowledge.json",
 }
+ALLOWED_GCS_PREFIXES = {"copilot", "copilot-staging"}
 
 _duck_conn: Optional[duckdb.DuckDBPyConnection] = None
 
 
-def download_gcs_copilot_artifact(blob_name: str) -> Optional[str]:
+def resolve_gcs_blob_name(blob_name: str) -> Optional[str]:
     if blob_name not in ALLOWED_GCS_ARTIFACTS:
+        return None
+    prefix = os.environ.get("GCS_COPILOT_PREFIX", "copilot").strip() or "copilot"
+    if prefix not in ALLOWED_GCS_PREFIXES:
+        return None
+    return f"{prefix}/{ALLOWED_GCS_ARTIFACTS[blob_name]}"
+
+
+def download_gcs_copilot_artifact(blob_name: str) -> Optional[str]:
+    resolved_blob = resolve_gcs_blob_name(blob_name)
+    if not resolved_blob:
         return None
     bucket = os.environ.get("GCS_TOKEN_BUCKET", "").strip()
     if not bucket:
@@ -39,7 +51,7 @@ def download_gcs_copilot_artifact(blob_name: str) -> Optional[str]:
             scopes=["https://www.googleapis.com/auth/devstorage.read_only"]
         )
         session = AuthorizedSession(credentials)
-        encoded_blob = urllib.parse.quote(blob_name, safe="")
+        encoded_blob = urllib.parse.quote(resolved_blob, safe="")
         url = f"https://storage.googleapis.com/storage/v1/b/{urllib.parse.quote(bucket, safe='')}/o/{encoded_blob}?alt=media"
         response = session.get(url, timeout=10)
         if response.status_code == 200 and response.content:
@@ -47,7 +59,7 @@ def download_gcs_copilot_artifact(blob_name: str) -> Optional[str]:
                 f.write(response.content)
             return dest_path
     except Exception as exc:
-        print(f"Notice: could not fetch {blob_name} from GCS ({exc}); using bundled artifact.")
+        print(f"Notice: could not fetch {resolved_blob} from GCS ({exc}); using bundled artifact.")
     return None
 
 try:

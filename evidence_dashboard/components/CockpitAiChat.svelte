@@ -12,7 +12,7 @@
   let inputPrompt = '';
   let isLoading = false;
   let cooldownSeconds = 0;
-  let sessionRemaining = 20;
+  let sessionRemaining = 35;
   let errorMessage = '';
 
   let messages = [
@@ -26,16 +26,18 @@
   const suggestedQuestions = [
     'What was our total billed revenue for Residential Joinery in EMEA?',
     'Show top open pipeline deals and total pipeline value',
-    'What is our projected revenue based on historical win rates?'
+    'What do we need to provide to deploy this for our company?'
   ];
 
   const CLOUD_FUNCTION_DEFAULT = 'https://cockpit-ai-chat-p3lkd3llha-uc.a.run.app/chat';
+  const CLOUD_FUNCTION_STAGING = 'https://cockpit-ai-chat-staging-p3lkd3llha-uc.a.run.app/chat';
   const LOCAL_DEV_DEFAULT = 'http://127.0.0.1:8090/chat';
 
   onMount(() => {
     if (browser) {
       const isDevServer = (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') && window.location.port === '3000';
-      activeEndpoint = isDevServer ? LOCAL_DEV_DEFAULT : CLOUD_FUNCTION_DEFAULT;
+      const isStagingPath = window.location.pathname.includes('/staging/');
+      activeEndpoint = isDevServer ? LOCAL_DEV_DEFAULT : (isStagingPath ? CLOUD_FUNCTION_STAGING : CLOUD_FUNCTION_DEFAULT);
     }
   });
 
@@ -105,6 +107,7 @@
           {
             role: 'assistant',
             text: data.answer || 'No response text returned.',
+            suggestions: Array.isArray(data.suggestions) ? data.suggestions : [],
             model: data.model_used,
             timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
           }
@@ -188,18 +191,17 @@
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
             </svg>
           </button>
-        </div>
       </div>
 
       <!-- Session Allowance Banner -->
       <div class="bg-[#090e18] px-3 py-1.5 border-b border-[#1e293b] flex items-center justify-between text-[10px] text-gray-400">
-        <span>Session Allowance: <strong class="text-[#2dd4bf]">{sessionRemaining}</strong> / 20 queries left</span>
+        <span>Session Allowance: <strong class="text-[#2dd4bf]">{sessionRemaining}</strong> / 35 queries left</span>
         <span class="text-gray-500">Live BigQuery Grounding</span>
       </div>
 
       <!-- Message History Container -->
       <div id="cockpit-chat-messages" class="flex-1 p-3 overflow-y-auto space-y-3 bg-[#080c14]">
-        {#each messages as msg}
+        {#each messages as msg, i}
           <div class="flex flex-col {msg.role === 'user' ? 'items-end' : 'items-start'}">
             <div
               class="max-w-[85%] rounded-lg p-2.5 leading-relaxed {msg.role === 'user'
@@ -214,6 +216,20 @@
                 <span class="text-gray-400 font-mono">[{msg.model}]</span>
               {/if}
             </div>
+            {#if i === messages.length - 1 && msg.role === 'assistant' && msg.suggestions && msg.suggestions.length > 0 && !isLoading}
+              <div class="flex flex-wrap gap-1.5 mt-1.5 max-w-[90%]">
+                {#each msg.suggestions as suggestion}
+                  <button
+                    type="button"
+                    disabled={isLoading || cooldownSeconds > 0 || sessionRemaining <= 0}
+                    on:click={() => submitQuery(suggestion)}
+                    class="text-left bg-[#0f172a] hover:bg-[#1e293b] text-[#2dd4bf] hover:text-white border border-[#2dd4bf]/40 hover:border-[#2dd4bf] px-2 py-1 rounded-full text-[9.5px] font-medium transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                  >
+                    {suggestion} →
+                  </button>
+                {/each}
+              </div>
+            {/if}
           </div>
         {/each}
 
@@ -252,7 +268,7 @@
           <input
             type="text"
             bind:value={inputPrompt}
-            placeholder={sessionRemaining <= 0 ? "Session limit reached (20 queries)." : cooldownSeconds > 0 ? `Please wait ${cooldownSeconds}s...` : "Ask about revenue, deals, margins..."}
+            placeholder={sessionRemaining <= 0 ? "Session limit reached (35 queries)." : cooldownSeconds > 0 ? `Please wait ${cooldownSeconds}s...` : "Ask about revenue, deals, margins..."}
             disabled={isLoading || cooldownSeconds > 0 || sessionRemaining <= 0}
             maxlength="300"
             class="flex-1 bg-[#090d16] border border-[#1e293b] rounded-lg px-3 py-2 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-[#0d9488] disabled:opacity-50"

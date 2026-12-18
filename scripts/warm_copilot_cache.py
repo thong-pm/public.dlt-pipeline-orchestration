@@ -31,7 +31,7 @@ def warm_cache() -> None:
 
     # 1. Author / Contact
     presets["author"] = (
-        "You can contact the dashboard author, Thong Pham (TPM Data), via:\n"
+        "You can contact the dashboard author, Thong Pham (independent data engineer), via:\n"
         "- **Email**: thong@tpm-data.com\n"
         "- **Website**: https://www.tpm-data.com/\n\n"
         "Feel free to reach out for inquiries regarding automated ELT pipelines, dbt modeling, and modern data architecture."
