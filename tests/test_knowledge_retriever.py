@@ -293,6 +293,55 @@ class TestChatProxyDualToolWiring(unittest.TestCase):
                 knowledge_retriever._DOCS_CACHE = None
                 knowledge_retriever._SECTIONS_CACHE = None
 
+    def test_every_buyer_faq_suggestion_chip_hits_preset_cache(self):
+        fixture_docs = {
+            "01_offer_and_promise.md": "# Offer\n\n## Technical Details\n- **Stack:** Python, SQL.\n",
+            "02_client_requirements.md": "# Onboarding\n\n## Quick Answer\n- **Access:** Read-only API keys.\n",
+            "03_integrations_and_freshness.md": (
+                "# Integrations\n\n## Quick Answer\n- **APIs:** HubSpot and Xero.\n\n"
+                "## Messy Data\n- **Mapping:** Explicit lookup tables.\n"
+            ),
+            "04_security_and_ai_guardrails.md": (
+                "# Security\n\n## Quick Answer\n- **Isolation:** Own cloud project.\n\n"
+                "## Access Control\n- **SSO:** Company SSO in front.\n"
+            ),
+            "05_pricing_and_timeline.md": (
+                "# Pricing\n\n## Quick Answer\n- **Prototype:** Paid pilot first.\n\n"
+                "## Optional Retainer\n- **Support:** Optional monthly updates.\n"
+            ),
+            "06_tradeoffs_and_contact.md": "# Contact\n\n## Quick Answer\n- **Email:** thong@tpm-data.com\n",
+        }
+        faq_keys = [
+            "greeting",
+            "author",
+            "capabilities",
+            "deploy_this",
+            "pricing_timeline",
+            "retainer",
+            "data_security",
+            "access_control",
+            "integrations",
+            "messy_data",
+            "technical_details",
+        ]
+        with tempfile.TemporaryDirectory() as tmpdir:
+            for fname, text in fixture_docs.items():
+                (Path(tmpdir) / fname).write_text(text, encoding="utf-8")
+            try:
+                with patch.object(knowledge_retriever, "KNOWLEDGE_DIR", tmpdir), \
+                     patch.object(knowledge_retriever, "LOCAL_BUNDLE_FILE", ""), \
+                     patch.object(knowledge_retriever, "download_gcs_copilot_artifact", return_value=None):
+                    knowledge_retriever.load_knowledge_base(force_reload=True)
+                    for key in faq_keys:
+                        for chip in main.PRESET_SUGGESTIONS[key]:
+                            if chip == "Show top revenue drivers":
+                                continue
+                            with self.subTest(key=key, chip=chip):
+                                self.assertIsNotNone(main.get_preset_fast_path(chip))
+            finally:
+                knowledge_retriever._DOCS_CACHE = None
+                knowledge_retriever._SECTIONS_CACHE = None
+
 
 if __name__ == "__main__":
     unittest.main()

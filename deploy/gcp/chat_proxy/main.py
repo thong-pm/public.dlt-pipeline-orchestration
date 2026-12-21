@@ -136,6 +136,71 @@ PRESET_SUGGESTIONS: Dict[str, List[str]] = {
     "technical_details": ["What do we need to provide?", "How much does this cost?"],
 }
 
+# Single source of truth for Buyer FAQ button & follow-up chip routing:
+# (normalized_aliases, knowledge_filename, section_title, suggestion_key)
+FAQ_ROUTES: List[Tuple[Tuple[str, ...], str, str, str]] = [
+    (
+        (
+            "what do we need to provide to deploy this for our company?",
+            "what do we need to provide?",
+            "what do i need to provide?",
+            "what do i need to deploy this?",
+        ),
+        "02_client_requirements.md",
+        "quick answer",
+        "deploy_this",
+    ),
+    (
+        (
+            "how much does this cost and how long does implementation take?",
+            "how much does this cost?",
+            "how is pricing structured?",
+        ),
+        "05_pricing_and_timeline.md",
+        "quick answer",
+        "pricing_timeline",
+    ),
+    (
+        ("what does the optional retainer cover?",),
+        "05_pricing_and_timeline.md",
+        "optional retainer",
+        "retainer",
+    ),
+    (
+        (
+            "how is our company data kept private and prevented from ai hallucinations?",
+            "how is data kept secure?",
+        ),
+        "04_security_and_ai_guardrails.md",
+        "quick answer",
+        "data_security",
+    ),
+    (
+        ("how does access control work?",),
+        "04_security_and_ai_guardrails.md",
+        "access control",
+        "access_control",
+    ),
+    (
+        ("what tools do you integrate with?",),
+        "03_integrations_and_freshness.md",
+        "quick answer",
+        "integrations",
+    ),
+    (
+        ("what if our data or spreadsheets are messy?",),
+        "03_integrations_and_freshness.md",
+        "messy data",
+        "messy_data",
+    ),
+    (
+        ("show technical details",),
+        "01_offer_and_promise.md",
+        "technical details",
+        "technical_details",
+    ),
+]
+
 _FOLLOW_UP_BLOCK_RE = re.compile(
     r"(?:\n|\r|\s)*(?:`|\*\*)?\[FOLLOW_UPS:\s*(.*?)\](?:`|\*\*)?\s*$",
     re.IGNORECASE | re.DOTALL,
@@ -197,15 +262,19 @@ def get_preset_fast_path(prompt: str, has_history: bool = False) -> Optional[str
             or "who built this dashboard" in p
         )
         if is_exact_author_intent:
-            return PRESET_CACHE_DATA.get("author") or (
-                "You can contact the dashboard author, Thong Pham (independent data engineer), via:\n"
-                "- **Email**: thong@tpm-data.com\n"
-                "- **Website**: https://www.tpm-data.com/\n\n"
-                "Feel free to reach out for inquiries regarding automated ELT pipelines, dbt modeling, and modern data architecture."
+            return (
+                get_quick_answer("06_tradeoffs_and_contact.md")
+                or PRESET_CACHE_DATA.get("author")
+                or (
+                    "You work directly with me (Thong Pham, independent data engineer):\n"
+                    "- **Email**: thong@tpm-data.com\n"
+                    "- **Website**: https://www.tpm-data.com/\n\n"
+                    "Reach out with the 2 to 4 tools you use and your top 3 KPIs for a fixed-scope estimate."
+                )
             )
 
     # 2. Capabilities overview (concise)
-    if not has_negation and any(k in p for k in ["what can you do", "what do you do", "capabilities", "what are you capable"]):
+    if not has_negation and any(k in p for k in ["what can you do", "what do you do", "what can you analyze", "capabilities", "what are you capable"]):
         return (
             "I can help with two things:\n"
             "- **Demo Warehouse Analytics**: Query billed revenue, margin fade, HubSpot pipeline, Xero overdue AR, Procore WIP, and Shopify catalog.\n"
@@ -249,22 +318,9 @@ def get_preset_fast_path(prompt: str, has_history: bool = False) -> Optional[str
         return PRESET_CACHE_DATA.get("top_wip")
 
     # 7. Exact Buyer FAQ Button & Follow-Up Presets (served from private GCS knowledge in < 1ms)
-    if p in ("what do we need to provide to deploy this for our company?", "what do we need to provide?"):
-        return get_quick_answer("02_client_requirements.md")
-    if p in ("how much does this cost and how long does implementation take?", "how much does this cost?", "how is pricing structured?"):
-        return get_quick_answer("05_pricing_and_timeline.md")
-    if p == "what does the optional retainer cover?":
-        return get_quick_answer("05_pricing_and_timeline.md", "optional retainer")
-    if p in ("how is our company data kept private and prevented from ai hallucinations?", "how is data kept secure?"):
-        return get_quick_answer("04_security_and_ai_guardrails.md")
-    if p == "how does access control work?":
-        return get_quick_answer("04_security_and_ai_guardrails.md", "access control")
-    if p == "what tools do you integrate with?":
-        return get_quick_answer("03_integrations_and_freshness.md")
-    if p == "what if our data or spreadsheets are messy?":
-        return get_quick_answer("03_integrations_and_freshness.md", "messy data")
-    if p == "show technical details":
-        return get_quick_answer("01_offer_and_promise.md", "technical details")
+    for aliases, filename, section_title, _ in FAQ_ROUTES:
+        if p in aliases:
+            return get_quick_answer(filename, section_title)
 
     return None
 
@@ -274,7 +330,7 @@ def get_preset_suggestions(prompt: str, has_history: bool = False) -> List[str]:
     p = prompt.strip().lower()
     if not has_history and p in ["hey", "hello", "hi", "hey!", "hello!", "hi!"]:
         return PRESET_SUGGESTIONS["greeting"]
-    if any(k in p for k in ["what can you do", "what do you do", "capabilities", "what are you capable"]):
+    if any(k in p for k in ["what can you do", "what do you do", "what can you analyze", "capabilities", "what are you capable"]):
         return PRESET_SUGGESTIONS["capabilities"]
     if ("xero" in p and "overdue" in p) or ("who owes" in p and "invoice" in p) or ("overdue invoice" in p):
         return PRESET_SUGGESTIONS["xero_overdue"]
@@ -286,22 +342,9 @@ def get_preset_suggestions(prompt: str, has_history: bool = False) -> List[str]:
         return PRESET_SUGGESTIONS["top_revenue"]
     if ("highest unbilled wip" in p) or ("top wip" in p) or ("highest unbilled" in p):
         return PRESET_SUGGESTIONS["top_wip"]
-    if p in ("what do we need to provide to deploy this for our company?", "what do we need to provide?"):
-        return PRESET_SUGGESTIONS["deploy_this"]
-    if p in ("how much does this cost and how long does implementation take?", "how much does this cost?", "how is pricing structured?"):
-        return PRESET_SUGGESTIONS["pricing_timeline"]
-    if p == "what does the optional retainer cover?":
-        return PRESET_SUGGESTIONS["retainer"]
-    if p in ("how is our company data kept private and prevented from ai hallucinations?", "how is data kept secure?"):
-        return PRESET_SUGGESTIONS["data_security"]
-    if p == "how does access control work?":
-        return PRESET_SUGGESTIONS["access_control"]
-    if p == "what tools do you integrate with?":
-        return PRESET_SUGGESTIONS["integrations"]
-    if p == "what if our data or spreadsheets are messy?":
-        return PRESET_SUGGESTIONS["messy_data"]
-    if p == "show technical details":
-        return PRESET_SUGGESTIONS["technical_details"]
+    for aliases, _, _, suggestion_key in FAQ_ROUTES:
+        if p in aliases:
+            return PRESET_SUGGESTIONS[suggestion_key]
     return PRESET_SUGGESTIONS["author"]
 
 def process_chat_query(
